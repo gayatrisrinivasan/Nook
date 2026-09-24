@@ -1,8 +1,7 @@
 import { requireUser } from "@/lib/auth";
 import { MonthSchema, IdSchema } from "@/lib/schemas";
-import { currentMonth, todayISO } from "@/lib/dates";
+import { currentMonth, daysLeftIn, todayISO } from "@/lib/dates";
 import { getSummary } from "@/lib/summary";
-import { daysLeftIn } from "@/components/stat-cards";
 import { InsightsView } from "./insights-view";
 
 // /insights                      → this month, all spending

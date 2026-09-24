@@ -1,5 +1,7 @@
 import type { Facts } from "@/lib/stats";
 import type { Insight } from "@/lib/groq";
+import { formatMoney } from "@/lib/money";
+import type { Currency } from "@/lib/currency";
 
 // Code-level quality gate for AI output. Runs AFTER the model replies,
 // so even if the prompt is ignored, junk never reaches the user.
@@ -15,9 +17,16 @@ const BANNED: [RegExp, string][] = [
   [/\bspend (more|extra)\b/i, "tells the user to spend more"],
 ];
 
-// ₹12,500 · Rs 500 · Rs.500 · INR 500
-const AMOUNT = /(?:₹|\brs\.?|\binr)\s?(\d[\d,]*(?:\.\d+)?)/gi;
-const amountsIn = (text: string) => [...text.matchAll(AMOUNT)].map((m) => Number(m[1].replace(/,/g, "")));
+// Matches the user's own currency in the shapes a model tends to write it:
+// "₹12,500", "$500", "USD 500", and for rupees the "Rs." habit too.
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function amountPattern(currency: Currency) {
+  const marks = [escape(currency.symbol), `\\b${currency.code}`];
+  if (currency.code === "INR") marks.push("\\brs\\.?");
+  return new RegExp(`(?:${marks.join("|")})\\s?(\\d[\\d,]*(?:\\.\\d+)?)`, "gi");
+}
+const amountsIn = (text: string, currency: Currency) =>
+  [...text.matchAll(amountPattern(currency))].map((m) => Number(m[1].replace(/,/g, "")));
 
 // Every number in the facts (rupees, weekly figures, levers…) = what the AI is allowed to cite
 function collectNumbers(v: unknown, out: number[] = []): number[] {
@@ -28,16 +37,19 @@ function collectNumbers(v: unknown, out: number[] = []): number[] {
 }
 
 export function filterInsight(insight: Insight, facts: Facts) {
+  const currency = facts.currency;
+  const money = (major: number) => formatMoney(major * 100, currency.code);
   const known = collectNumbers(facts);
-  // allow light rounding: ±₹50 or ±3%
+  // allow light rounding: ±50 major units or ±3%
   const grounded = (n: number) => known.some((k) => Math.abs(k - n) <= Math.max(50, k * 0.03));
   const rejected: Rejected[] = [];
 
   const problem = (text: string, isTip: boolean): string | null => {
     for (const [re, reason] of BANNED) if (re.test(text)) return reason;
-    for (const n of amountsIn(text)) {
-      if (!grounded(n)) return `₹${n} is not a number from the facts`;
-      if (isTip && n < facts.minTipAmount) return `₹${n} is too small to matter (minimum ₹${facts.minTipAmount})`;
+    for (const n of amountsIn(text, currency)) {
+      if (!grounded(n)) return `${money(n)} is not a number from the facts`;
+      if (isTip && n < facts.minTipAmount)
+        return `${money(n)} is too small to matter (minimum ${money(facts.minTipAmount)})`;
     }
     return null;
   };
@@ -59,7 +71,6 @@ export function filterInsight(insight: Insight, facts: Facts) {
   });
 
   // Headline / summary / highlight: fall back to safe, computed text if they fail
-  const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
   const headline = problem(insight.headline, false)
     ? `Your ${facts.period}${facts.isCurrentMonth ? " so far" : ""}`
     : insight.headline;
@@ -67,7 +78,7 @@ export function filterInsight(insight: Insight, facts: Facts) {
   const highlight = problem(`${insight.highlight.value} ${insight.highlight.detail}`, false)
     ? {
         label: facts.isCurrentMonth ? "Spent so far" : "Total spent",
-        value: inr(facts.totals.expense),
+        value: money(facts.totals.expense),
         detail: `Across ${facts.totals.entries} entries in ${facts.period}.`,
       }
     : insight.highlight;

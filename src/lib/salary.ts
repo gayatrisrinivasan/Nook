@@ -1,33 +1,48 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { monthRange, shiftMonth, todayISO } from "@/lib/dates";
+import { shiftMonth, todayISO } from "@/lib/dates";
+import { lastPaydayOn, type SalarySchedule } from "@/lib/salary-schedule";
 
 export const PROMPT_WINDOW_DAYS = 3; // ask on payday and the 3 days after
 
 export type SalaryPrompt =
   | { show: false }
-  | { show: true; payday: number; lastAmount: number | null }; // lastAmount in paise
+  | {
+      show: true;
+      dueOn: string; // the payday we're asking about, "YYYY-MM-DD"
+      schedule: SalarySchedule;
+      lastAmount: number | null; // minor units
+    };
 
-// Show the "Did you get your salary yet?" popup when ALL are true:
-//  - user set a payday, and today is payday … payday+3 (payday 31 → last day of short months)
-//  - no Salary-tagged income logged this month yet
-//  - user hasn't snoozed it
+const SCHEDULE_COLUMNS =
+  "salary_frequency, payday, payday_2, salary_weekday, salary_interval_days, salary_anchor";
+
+// Show the "Did your salary come in?" popup when ALL are true:
+//  - the user set up a salary schedule, and a payday has come due
+//  - today is within PROMPT_WINDOW_DAYS of that payday
+//  - nothing Salary-tagged has been logged since it
+//  - the user hasn't snoozed the prompt
 export async function getSalaryPrompt(supabase: SupabaseClient, userId: string): Promise<SalaryPrompt> {
   const { data: profile } = await supabase
     .from("profiles")
-    .select("payday, salary_prompt_snoozed_until")
+    .select(`${SCHEDULE_COLUMNS}, salary_prompt_snoozed_until`)
     .eq("id", userId)
     .single();
-  if (!profile?.payday) return { show: false };
+  if (!profile) return { show: false };
 
   const today = todayISO();
-  const month = today.slice(0, 7);
-  const [y, m] = month.split("-").map(Number);
-  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const payday = Math.min(profile.payday, daysInMonth);
-  const day = Number(today.slice(8));
+  const schedule = profile as SalarySchedule;
+  const dueOn = lastPaydayOn(schedule, today);
+  if (!dueOn) return { show: false };
 
-  if (day < payday || day > payday + PROMPT_WINDOW_DAYS) return { show: false };
-  if (profile.salary_prompt_snoozed_until && profile.salary_prompt_snoozed_until > today) return { show: false };
+  // Measured from the payday itself, so a weekly schedule doesn't keep nagging
+  // about a payday that came and went a fortnight ago.
+  const elapsed = Math.round(
+    (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${dueOn}T00:00:00Z`)) / 86_400_000
+  );
+  if (elapsed > PROMPT_WINDOW_DAYS) return { show: false };
+
+  const snoozed = (profile as { salary_prompt_snoozed_until: string | null }).salary_prompt_snoozed_until;
+  if (snoozed && snoozed > today) return { show: false };
 
   const { data: salaryTag } = await supabase
     .from("tags")
@@ -37,15 +52,13 @@ export async function getSalaryPrompt(supabase: SupabaseClient, userId: string):
     .maybeSingle();
   if (!salaryTag) return { show: false };
 
-  const { start, end } = monthRange(month);
-  const [{ data: thisMonth }, { data: last }] = await Promise.all([
+  const [{ data: sinceDue }, { data: last }] = await Promise.all([
     supabase
       .from("transactions")
       .select("id")
       .eq("user_id", userId)
       .eq("tag_id", salaryTag.id)
-      .gte("occurred_on", start)
-      .lt("occurred_on", end)
+      .gte("occurred_on", dueOn)
       .limit(1),
     supabase
       .from("transactions")
@@ -56,9 +69,9 @@ export async function getSalaryPrompt(supabase: SupabaseClient, userId: string):
       .limit(1)
       .maybeSingle(),
   ]);
-  if (thisMonth?.length) return { show: false };
+  if (sinceDue?.length) return { show: false };
 
-  return { show: true, payday, lastAmount: last?.amount ?? null };
+  return { show: true, dueOn, schedule, lastAmount: last?.amount ?? null };
 }
 
 // "later" → ask again tomorrow; "month" → don't ask again until next month

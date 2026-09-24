@@ -3,36 +3,57 @@
 import { useActionState } from "react";
 import Link from "next/link";
 import { login, signup } from "@/actions/auth";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { TextField } from "@/components/ui/text-field";
 
-// Bare-bones on purpose — styling comes later.
 export function AuthForm({ mode, next }: { mode: "login" | "signup"; next?: string }) {
   const isLogin = mode === "login";
   const [state, formAction, pending] = useActionState(isLogin ? login : signup, undefined);
 
   return (
-    <main className="mx-auto max-w-sm p-6">
-      <h1 className="mb-4 text-2xl font-bold">{isLogin ? "Log in" : "Create account"}</h1>
+    <main
+      style={{
+        flex: 1,
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "center",
+        gap: 24,
+        width: "100%",
+        maxWidth: 420,
+        margin: "0 auto",
+        padding: "48px var(--gutter-mobile)",
+      }}
+    >
+      <div>
+        <div style={{ fontSize: 28, fontWeight: 700, letterSpacing: "-0.03em" }}>Nook</div>
+        <p style={{ margin: "6px 0 0", fontSize: 16, color: "var(--text-secondary)" }}>
+          {isLogin ? "Welcome back. Pick up where you left off." : "Track money simply. It takes a minute to start."}
+        </p>
+      </div>
 
-      <form action={formAction} className="flex flex-col gap-3">
-        {next && <input type="hidden" name="next" value={next} />}
-        <input
-          name="email" type="email" placeholder="Email" required
-          autoComplete="email" className="rounded border p-2"
-        />
-        <input
-          name="password" type="password" placeholder="Password" required minLength={8}
-          autoComplete={isLogin ? "current-password" : "new-password"}
-          className="rounded border p-2"
-        />
-        {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
-        <button disabled={pending} className="rounded bg-black p-2 text-white disabled:opacity-50">
-          {pending ? "…" : isLogin ? "Log in" : "Sign up"}
-        </button>
+      <form action={formAction}>
+        <Card padding="lg" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          {next && <input type="hidden" name="next" value={next} />}
+          <TextField label="Email" name="email" type="email" placeholder="you@example.com" required />
+          <TextField
+            label="Password"
+            name="password"
+            type="password"
+            placeholder={isLogin ? "Your password" : "At least 8 characters"}
+            required
+            hint={isLogin ? undefined : "At least 8 characters."}
+          />
+          {state?.error && <p style={{ margin: 0, fontSize: 14, color: "var(--negative)" }}>{state.error}</p>}
+          <Button type="submit" size="lg" fullWidth disabled={pending}>
+            {pending ? "…" : isLogin ? "Log in" : "Create account"}
+          </Button>
+        </Card>
       </form>
 
-      <p className="mt-4 text-sm">
+      <p style={{ margin: 0, fontSize: 15, color: "var(--text-secondary)", textAlign: "center" }}>
         {isLogin ? "No account? " : "Already have one? "}
-        <Link href={isLogin ? "/signup" : "/login"} className="underline">
+        <Link href={isLogin ? "/signup" : "/login"} style={{ color: "var(--text-primary)", fontWeight: 600 }}>
           {isLogin ? "Sign up" : "Log in"}
         </Link>
       </p>

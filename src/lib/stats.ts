@@ -2,11 +2,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSummary } from "@/lib/summary";
 import { formatMonth, monthRange, shiftMonth, todayISO } from "@/lib/dates";
 import { INTERESTS } from "@/lib/constants";
+import { currencyOf } from "@/lib/currency";
 import type { Kind, Method } from "@/lib/types";
 
 // The AI never sees raw transactions or notes — only these pre-computed facts.
 // All numbers are calculated here, in code, so the model can't get the maths wrong.
-// Amounts in the output are WHOLE RUPEES (easier for the model than paise).
+// Amounts in the output are WHOLE MAJOR UNITS (easier for the model than minor units).
 
 type Row = {
   kind: Kind;
@@ -14,16 +15,16 @@ type Row = {
   method: Method;
   occurred_on: string;
   tag_id: string | null;
-  tag: { name: string; is_salary: boolean } | null;
+  tag: { name: string; is_salary: boolean; is_savings: boolean } | null;
 };
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const SMALL_SPEND = 20_000; // ₹200 in paise
+const SMALL_SPEND = 20_000; // 200 major units, in minor units
 const WEEKS_PER_MONTH = 4.345;
 // Never suggest cutting these — at most "review a bill that went up"
 const ESSENTIAL = /rent|bill|health|medic|pharma|education|school|college|fee|emi|loan|insurance|tax/i;
 
-const rs = (paise: number) => Math.round(paise / 100);
+const rs = (minor: number) => Math.round(minor / 100);
 const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
 const change = (cur: number, prev: number) => (prev ? Math.round(((cur - prev) / prev) * 1000) / 10 : null);
 const sum = (list: Row[]) => list.reduce((a, t) => a + t.amount, 0);
@@ -56,7 +57,7 @@ export async function computeFacts(
     getSummary(supabase, userId, month),
     supabase
       .from("transactions")
-      .select("kind, amount, method, occurred_on, tag_id, tag:tags(name, is_salary)")
+      .select("kind, amount, method, occurred_on, tag_id, tag:tags(name, is_salary, is_savings)")
       .eq("user_id", userId)
       .gte("occurred_on", sixMonthsStart)
       .lt("occurred_on", end)
@@ -67,12 +68,14 @@ export async function computeFacts(
       .eq("user_id", userId)
       .gte("occurred_on", yearAgo.start)
       .lt("occurred_on", yearAgo.end),
-    supabase.from("profiles").select("interests").eq("id", userId).single(),
+    supabase.from("profiles").select("interests, currency").eq("id", userId).single(),
   ]);
   if (txRes.error) throw txRes.error;
   if (yaRes.error) throw yaRes.error;
 
-  const rows = (txRes.data ?? []) as unknown as Row[];
+  // Moving money to Savings isn't spending, so it stays out of every spending
+  // figure the model sees — matching what `summary` already reports.
+  const rows = ((txRes.data ?? []) as unknown as Row[]).filter((t) => !t.tag?.is_savings);
   const cur = rows.filter(inMonth(month));
   const prev = rows.filter(inMonth(shiftMonth(month, -1)));
   const curExpenses = cur.filter((t) => t.kind === "expense");
@@ -235,6 +238,7 @@ export async function computeFacts(
   const interestKeys: string[] = profileRes.data?.interests ?? [];
 
   return {
+    currency: currencyOf(profileRes.data?.currency),
     period: formatMonth(month),
     isCurrentMonth,
     daysElapsed,
@@ -247,6 +251,8 @@ export async function computeFacts(
       net: rs(summary.net),
       lastMonthIncome: rs(summary.prev.income),
       lastMonthExpense: rs(summary.prev.expense),
+      savings: rs(summary.savings),
+      lastMonthSavings: rs(summary.prev.savings),
       comparedTo: isCurrentMonth ? "same days last month" : "full last month",
       lastMonthExpenseComparable: rs(prevComparableExpense),
       expenseChangePct: change(summary.expense, prevComparableExpense),
@@ -282,6 +288,7 @@ export async function computeFacts(
       month: formatMonth(t.month, "short"),
       income: rs(t.income),
       expense: rs(t.expense),
+      savings: rs(t.savings),
     })),
     focus,
   };
