@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth";
 import { readJson, dbError, jsonError } from "@/lib/api";
 import { IdSchema, UpdateTxSchema } from "@/lib/schemas";
-import { TX_COLUMNS, checkTag } from "@/lib/tx";
+import { TX_COLUMNS, checkTag, rememberTitle } from "@/lib/tx";
+import type { Transaction } from "@/lib/types";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -30,7 +31,7 @@ export async function GET(_req: Request, { params }: Ctx) {
   return NextResponse.json({ transaction: data });
 }
 
-// PATCH /api/transactions/:id { any of: kind, amount, tag_id, method, note, occurred_on }
+// PATCH /api/transactions/:id { any of: kind, amount, tag_id, method, title, occurred_on }
 // → { transaction }
 export async function PATCH(req: Request, { params }: Ctx) {
   const auth = await getApiUser();
@@ -66,7 +67,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
     .single();
 
   if (error) return dbError(error);
-  return NextResponse.json({ transaction: data });
+  // Postgrest can't infer to-one cardinality for the tag join without generated DB types.
+  const tx = data as unknown as Transaction;
+  await rememberTitle(supabase, tx.title, tx.kind, tx.tag?.id ?? null);
+  return NextResponse.json({ transaction: tx });
 }
 
 // DELETE /api/transactions/:id → 204

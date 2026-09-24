@@ -3,7 +3,8 @@ import { getApiUser } from "@/lib/auth";
 import { readJson, dbError, jsonError } from "@/lib/api";
 import { CreateTxSchema, ListTxQuery } from "@/lib/schemas";
 import { monthRange } from "@/lib/dates";
-import { TX_COLUMNS, checkTag } from "@/lib/tx";
+import { TX_COLUMNS, checkTag, rememberTitle } from "@/lib/tx";
+import type { Transaction } from "@/lib/types";
 
 // GET /api/transactions?month=YYYY-MM&kind=&tag=&method=&limit=50&offset=0
 // → { transactions, hasMore, nextOffset }   (newest first)
@@ -44,7 +45,7 @@ export async function GET(req: Request) {
   });
 }
 
-// POST /api/transactions { kind, amount (paise), tag_id?, method?, note?, occurred_on }
+// POST /api/transactions { kind, amount (paise), tag_id?, method?, title?, occurred_on }
 // → 201 { transaction }
 export async function POST(req: Request) {
   const auth = await getApiUser();
@@ -64,5 +65,8 @@ export async function POST(req: Request) {
     .single();
 
   if (error) return dbError(error);
-  return NextResponse.json({ transaction: data }, { status: 201 });
+  // Postgrest can't infer to-one cardinality for the tag join without generated DB types.
+  const tx = data as unknown as Transaction;
+  await rememberTitle(supabase, tx.title, tx.kind, tx.tag?.id ?? null);
+  return NextResponse.json({ transaction: tx }, { status: 201 });
 }

@@ -1,5 +1,8 @@
+import { requireUser } from "@/lib/auth";
 import { MonthSchema, IdSchema } from "@/lib/schemas";
-import { currentMonth } from "@/lib/dates";
+import { currentMonth, todayISO } from "@/lib/dates";
+import { getSummary } from "@/lib/summary";
+import { daysLeftIn } from "@/components/stat-cards";
 import { InsightsView } from "./insights-view";
 
 // /insights                      → this month, all spending
@@ -17,5 +20,16 @@ export default async function InsightsPage({
   const t = IdSchema.safeParse(sp.tag);
   const tag = t.success ? t.data : null;
 
-  return <InsightsView key={`${month}-${tag ?? "all"}`} month={month} tag={tag} />;
+  const { supabase, userId } = await requireUser();
+  const summary = await getSummary(supabase, userId, month);
+
+  return (
+    <InsightsView
+      key={`${month}-${tag ?? "all"}`}
+      month={month}
+      tag={tag}
+      summary={summary}
+      daysLeft={daysLeftIn(month, todayISO())}
+    />
+  );
 }

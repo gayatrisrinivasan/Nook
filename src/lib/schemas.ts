@@ -20,17 +20,24 @@ export const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "month mu
 const tagName = z.string().trim().min(1, "Name is required").max(40, "Max 40 characters");
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Color must look like #1a2b3c");
 
+// exactly one emoji (handles multi-codepoint ones like 🧑‍💻)
+const isSingleEmoji = (s: string) =>
+  [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)].length === 1 &&
+  /\p{Extended_Pictographic}/u.test(s);
+const emoji = z.string().trim().min(1, "Pick an emoji").max(16).refine(isSingleEmoji, "Use a single emoji");
+
 export const CreateTagSchema = z.object({
   name: tagName,
   kind: KindSchema,
   color: hexColor.default("#888888"),
+  emoji: emoji.default("🏷️"),
 });
 
-// Unknown keys (kind, is_salary, user_id…) are stripped — only name/color can change
+// Unknown keys (kind, is_salary, user_id…) are stripped
 export const UpdateTagSchema = z
-  .object({ name: tagName, color: hexColor })
+  .object({ name: tagName, color: hexColor, emoji })
   .partial()
-  .refine((o) => o.name !== undefined || o.color !== undefined, "Nothing to update");
+  .refine((o) => Object.keys(o).length > 0, "Nothing to update");
 
 // ---------- Transactions ----------
 const Paise = z
@@ -39,14 +46,14 @@ const Paise = z
   .positive("Amount must be more than ₹0")
   .max(100_000_000_000, "Amount too large"); // ₹100 crore
 
-const Note = z.string().trim().max(200, "Note can be up to 200 characters");
+const Title = z.string().trim().max(80, "Keep it under 80 characters");
 
 export const CreateTxSchema = z.object({
   kind: KindSchema,
   amount: Paise,
   tag_id: IdSchema.nullish().transform((v) => v ?? null),
   method: MethodSchema.default("bank"),
-  note: Note.nullish().transform((v) => v || null),
+  title: Title.nullish().transform((v) => v || null),
   occurred_on: DateSchema,
 });
 
@@ -56,7 +63,7 @@ export const UpdateTxSchema = z
     amount: Paise,
     tag_id: IdSchema.nullable(),
     method: MethodSchema,
-    note: Note.nullable().transform((v) => v || null),
+    title: Title.nullable().transform((v) => v || null),
     occurred_on: DateSchema,
   })
   .partial()
@@ -69,6 +76,11 @@ export const ListTxQuery = z.object({
   method: MethodSchema.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
+});
+
+export const SuggestTagSchema = z.object({
+  title: z.string().trim().min(2, "Title too short").max(80),
+  kind: KindSchema,
 });
 
 // ---------- Insights ----------

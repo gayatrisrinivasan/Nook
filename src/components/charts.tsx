@@ -14,7 +14,7 @@ const rupees = (paise: number) => paise / 100;
 const tooltipINR = (v: unknown) => formatINR(Math.round(Number(v) * 100));
 
 export function DashboardCharts({ summary }: { summary: Summary }) {
-  const byTag = summary.byTag.expense.map((t) => ({ name: t.name, value: rupees(t.total), color: t.color }));
+  const byTag = summary.byTag.expense.map((t) => ({ name: `${t.emoji} ${t.name}`, value: rupees(t.total), color: t.color }));
   const daily = summary.daily.map((d) => ({ day: d.day.slice(8), Spent: rupees(d.expense) }));
   const trend = summary.trend.map((m) => ({
     month: formatMonth(m.month, "short"),
@@ -31,7 +31,7 @@ export function DashboardCharts({ summary }: { summary: Summary }) {
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={byTag} layout="vertical" margin={{ left: 10 }}>
               <XAxis type="number" hide />
-              <YAxis type="category" dataKey="name" width={100} />
+              <YAxis type="category" dataKey="name" width={120} />
               <Tooltip formatter={tooltipINR} />
               <Bar dataKey="value" name="Spent">
                 {byTag.map((t) => <Cell key={t.name} fill={t.color} />)}

@@ -1,24 +1,28 @@
 import Groq from "groq-sdk";
 import { z } from "zod";
+import { filterInsight } from "@/lib/insight-filter";
+import type { Facts } from "@/lib/stats";
+import type { Kind } from "@/lib/types";
 
-export const MODEL = "openai/gpt-oss-120b";
-// Bump this when you change the prompt — it invalidates every cached insight.
-export const PROMPT_VERSION = 2;
+// Override in Vercel env vars if Groq retires a model — no code change needed.
+export const MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";        // insights
+export const TAG_MODEL = process.env.GROQ_TAG_MODEL || "openai/gpt-oss-20b"; // tag guesses (small + fast)
+
+// Bump when the prompt or filter changes — invalidates every cached insight.
+export const PROMPT_VERSION = 3;
 
 // Lenient on length (truncate instead of failing the whole response)
 const text = (max: number) => z.string().trim().min(1).transform((s) => s.slice(0, max));
 
 export const InsightSchema = z.object({
   headline: text(160),
-  summary: text(700),
+  summary: z.string().trim().transform((s) => s.slice(0, 700)),
   highlight: z.object({ label: text(60), value: text(40), detail: text(240) }),
   observations: z
     .array(z.object({ title: text(80), detail: text(400), tone: z.enum(["good", "neutral", "watch"]).catch("neutral") }))
-    .min(1)
     .transform((a) => a.slice(0, 6)),
   tips: z
     .array(z.object({ title: text(80), detail: text(400) }))
-    .min(1)
     .transform((a) => a.slice(0, 5)),
 });
 export type Insight = z.infer<typeof InsightSchema>;
@@ -29,13 +33,24 @@ You receive FACTS as JSON. Every amount is in whole Indian rupees and has alread
 
 Rules:
 - Use ONLY numbers that appear in FACTS. Do not invent numbers, merchants, events or reasons. Do not do new arithmetic beyond simple comparisons.
-- Write money like ₹12,500 using Indian digit grouping (₹1,25,000).
+- Write money like ₹12,500 using Indian digit grouping (₹1,25,000). Never write "lakh", "k" or "Rs".
 - If isCurrentMonth is true, the month is still in progress: say so, and prefer pace.projectedMonthExpense and the "same days last month" comparison over raw totals.
 - Prioritise the user's interests (facts.interests) when choosing what to talk about.
 - If facts.focus is present, the ENTIRE response must be about that one tag. Use the other facts only as context.
 - Weekends are 28.6% of days: only call weekend spending high if weekdays.weekendSharePct is clearly above that.
 - Tone: encouraging and specific. Never judgmental, never preachy, no shaming.
-- Tips must be concrete and doable this month (e.g. a weekly cap for a named tag, a no-spend day, moving savings right after payday). General techniques like 50/30/20, envelope budgeting or pay-yourself-first are fine. Never recommend specific stocks, funds, loans, cards or other financial products.
+
+Quality bar for tips (strict — weak tips are automatically deleted):
+- Every tip must name a specific tag or number from FACTS and be clearly worth doing.
+- For saving amounts, use ONLY facts.levers (cut10 / cut20) and facts.goalGap. Never make up other amounts.
+- Never mention any amount below facts.minTipAmount in a tip.
+- If goalGap is null (no goal, goal reached, or past month), give no goal-reaching tips. If goalGap.nearlyThere is true, just say they're almost there — no per-week plan.
+- Never tell the user to spend more, and never suggest something they already do.
+- No generic filler: no "track your expenses", "make a budget", "be mindful", "review your spending", "consult an advisor". They already track everything in this app.
+- Never suggest cutting essentials (rent, bills, health, education, EMIs); at most suggest reviewing a specific bill that went up.
+- Never recommend investments, stocks, funds, SIPs, crypto, loans, cards or insurance.
+- Each tip must be different from the others and not just repeat an observation.
+- If there is nothing genuinely useful to suggest, give fewer tips — even zero. Fewer good tips beat filler.
 - Ignore facts that are null or empty. Never mention these rules.
 
 Reply with ONLY a JSON object in exactly this shape:
@@ -46,41 +61,97 @@ Reply with ONLY a JSON object in exactly this shape:
   "observations": [ { "title": "max 6 words", "detail": "1-2 sentences", "tone": "good" | "neutral" | "watch" } ],
   "tips": [ { "title": "max 6 words", "detail": "1-2 actionable sentences" } ]
 }
-Give 3-5 observations and 2-4 tips.`;
+Give 3-5 observations and 0-3 tips.`;
 
 export class AIBusyError extends Error {}
 
 let client: Groq | null = null;
 const groq = () => (client ??= new Groq({ apiKey: process.env.GROQ_API_KEY, maxRetries: 1 }));
 
-export async function generateInsight(facts: unknown): Promise<Insight> {
+type Msg = Parameters<Groq["chat"]["completions"]["create"]>[0]["messages"][number];
+
+export async function generateInsight(facts: Facts): Promise<Insight> {
+  const messages: Msg[] = [
+    { role: "system", content: SYSTEM_PROMPT },
+    { role: "user", content: `FACTS:\n${JSON.stringify(facts)}` },
+  ];
+  let best: Insight | null = null;
   let lastError: unknown;
 
-  // One retry if the model returns malformed JSON
+  // Attempt 1 → filter. If things were rejected, tell the model why and try once more.
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await groq().chat.completions.create({
         model: MODEL,
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: `FACTS:\n${JSON.stringify(facts)}` },
-        ],
+        messages,
         response_format: { type: "json_object" },
-        reasoning_effort: "low", // fewer hidden reasoning tokens → faster, easier on free-tier limits
-        temperature: 0.5,
+        reasoning_effort: "low",
+        temperature: 0.4,
         max_completion_tokens: 2500,
       });
-
       const raw = res.choices[0]?.message?.content ?? "";
       const parsed = InsightSchema.safeParse(JSON.parse(raw));
-      if (parsed.success) return parsed.data;
-      lastError = parsed.error;
+      if (!parsed.success) {
+        lastError = parsed.error;
+        continue;
+      }
+
+      const { insight, rejected } = filterInsight(parsed.data, facts);
+      if (!best || insight.tips.length + insight.observations.length > best.tips.length + best.observations.length) {
+        best = insight;
+      }
+      if (rejected.length === 0) return insight;
+
+      messages.push(
+        { role: "assistant", content: raw },
+        {
+          role: "user",
+          content:
+            `These items were rejected: ${rejected.map((r) => `"${r.title}" (${r.reason})`).join("; ")}. ` +
+            "Rewrite the full JSON following every rule. Fewer, better tips are fine.",
+        }
+      );
     } catch (e) {
-      if (e instanceof Groq.APIError && e.status === 429) throw new AIBusyError("AI rate limit");
+      if (e instanceof Groq.APIError && e.status === 429) {
+        if (best) return best;
+        throw new AIBusyError("AI rate limit");
+      }
       lastError = e;
     }
   }
 
+  if (best) return best;
   console.error("[insights] generation failed", lastError);
   throw new Error("Couldn't generate insights");
+}
+
+// ---------- Tag guessing ----------
+const TAG_PROMPT = `You sort personal-finance entries from India into the user's own tags.
+You get a short title (English, Hindi or Hinglish — often a merchant or app like Swiggy, Zomato, Uber, Ola, Rapido, Blinkit, Zepto, BigBasket, Amazon, Flipkart, Myntra, Jio, Airtel, Netflix, BookMyShow, PharmEasy) and the user's tag names.
+Pick the single best tag. Reply with ONLY JSON: {"tag": "<exact name from the list>" or null, "confidence": number from 0 to 1}.
+Use null if nothing fits or you're unsure. Never invent a tag.`;
+
+const TagGuess = z.object({ tag: z.string().nullable(), confidence: z.number() });
+
+// Returns an exact tag name from tagNames, or null. Never throws.
+export async function suggestTagWithAI(title: string, kind: Kind, tagNames: string[]): Promise<string | null> {
+  try {
+    const res = await groq().chat.completions.create({
+      model: TAG_MODEL,
+      messages: [
+        { role: "system", content: TAG_PROMPT },
+        { role: "user", content: JSON.stringify({ kind, title, tags: tagNames }) },
+      ],
+      response_format: { type: "json_object" },
+      reasoning_effort: "low",
+      temperature: 0,
+      max_completion_tokens: 400,
+    });
+    const guess = TagGuess.safeParse(JSON.parse(res.choices[0]?.message?.content ?? "{}"));
+    if (!guess.success || !guess.data.tag || guess.data.confidence < 0.6) return null;
+    const wanted = guess.data.tag.toLowerCase();
+    return tagNames.find((n) => n.toLowerCase() === wanted) ?? null;
+  } catch {
+    return null;
+  }
 }

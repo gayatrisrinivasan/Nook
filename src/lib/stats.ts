@@ -19,6 +19,9 @@ type Row = {
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SMALL_SPEND = 20_000; // ₹200 in paise
+const WEEKS_PER_MONTH = 4.345;
+// Never suggest cutting these — at most "review a bill that went up"
+const ESSENTIAL = /rent|bill|health|medic|pharma|education|school|college|fee|emi|loan|insurance|tax/i;
 
 const rs = (paise: number) => Math.round(paise / 100);
 const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
@@ -104,7 +107,7 @@ export async function computeFacts(
     })
     .sort((p, q) => q.delta - p.delta)
     .slice(0, 5)
-    .map(({ delta, ...rest }) => rest);
+    .map(({ delta: _delta, ...rest }) => rest);
 
   // ---- Biggest single expenses this month ----
   const largestExpenses = [...curExpenses]
@@ -193,6 +196,42 @@ export async function computeFacts(
     };
   }
 
+  // ---- Grounded numbers for tips, so the AI never invents tiny or odd amounts ----
+  // Anything under minTipAmount in a tip is filtered out (see lib/insight-filter.ts).
+  const minMonthlyAmount = Math.max(300, rs(summary.expense * 0.03));
+  const minTipAmount = Math.max(50, Math.round(minMonthlyAmount / WEEKS_PER_MONTH));
+  const scale = isCurrentMonth ? daysInMonth / daysElapsed : 1; // project partial months
+
+  // Realistic "cut X% of this tag" options, only for big non-essential tags
+  const levers = summary.byTag.expense
+    .filter((t) => t.tag_id && t.share >= 10 && !ESSENTIAL.test(t.name))
+    .slice(0, 3)
+    .map((t) => {
+      const monthly = t.total * scale;
+      return {
+        tag: t.name,
+        expectedMonthly: rs(monthly),
+        cut10: { perMonth: rs(monthly * 0.1), perWeek: rs((monthly * 0.1) / WEEKS_PER_MONTH) },
+        cut20: { perMonth: rs(monthly * 0.2), perWeek: rs((monthly * 0.2) / WEEKS_PER_MONTH) },
+      };
+    })
+    .filter((l) => l.cut20.perMonth >= minMonthlyAmount);
+
+  // What's left to hit the saving goal (current month only)
+  const goalRemaining = summary.goal.target ? Math.max(summary.goal.target - summary.goal.saved, 0) : 0;
+  const daysLeft = daysInMonth - daysElapsed;
+  const goalGap =
+    !summary.goal.target || !isCurrentMonth || goalRemaining === 0
+      ? null
+      : rs(goalRemaining) < minMonthlyAmount
+        ? { nearlyThere: true, remaining: rs(goalRemaining) }
+        : {
+            nearlyThere: false,
+            remaining: rs(goalRemaining),
+            daysLeft,
+            perWeekNeeded: rs(goalRemaining / Math.max(1, daysLeft / 7)),
+          };
+
   const interestKeys: string[] = profileRes.data?.interests ?? [];
 
   return {
@@ -235,6 +274,9 @@ export async function computeFacts(
     recurring,
     salaryReceivedThisMonth: cur.some((t) => t.kind === "income" && t.tag?.is_salary),
     goal,
+    goalGap,
+    levers,
+    minTipAmount,
     yearAgo: yearAgoTotals,
     trend6: summary.trend.map((t) => ({
       month: formatMonth(t.month, "short"),

@@ -6,6 +6,7 @@ export type Tag = {
   name: string;
   kind: Kind;
   color: string;
+  emoji: string;
   is_salary: boolean;
   usage: number; // how many transactions use this tag
 };
@@ -15,17 +16,20 @@ export type Transaction = {
   kind: Kind;
   amount: number; // paise
   method: Method;
-  note: string | null;
+  title: string | null; // "What's it for?"
   occurred_on: string; // "YYYY-MM-DD"
   created_at: string;
-  tag: { id: string; name: string; color: string } | null;
+  tag: { id: string; name: string; color: string; emoji: string } | null;
 };
+
+export type TagSuggestion = { tag_id: string | null; source: "memory" | "ai" | null };
 
 // All amounts in paise
 export type TagTotal = {
   tag_id: string | null;
   name: string;
   color: string;
+  emoji: string;
   total: number;
   count: number;
   share: number; // % of that kind's total for the month

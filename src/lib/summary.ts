@@ -3,7 +3,8 @@ import { monthRange, shiftMonth, todayISO } from "@/lib/dates";
 import type { Kind, Summary, TagTotal } from "@/lib/types";
 
 type RawTagRow = {
-  kind: Kind; tag_id: string | null; name: string | null; color: string | null; total: number; cnt: number;
+  kind: Kind; tag_id: string | null; name: string | null; color: string | null; emoji: string | null;
+  total: number; cnt: number;
 };
 type RawDay = { day: string; income: number; expense: number };
 type RawMonth = { month: string; income: number; expense: number };
@@ -39,6 +40,7 @@ export async function getSummary(
         tag_id: r.tag_id,
         name: r.name ?? "Untagged",
         color: r.color ?? "#9ca3af",
+        emoji: r.emoji ?? "🏷️",
         total: n(r.total),
         count: n(r.cnt),
         share: kindTotal ? Math.round((n(r.total) / kindTotal) * 1000) / 10 : 0,

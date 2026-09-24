@@ -5,7 +5,7 @@ import { IdSchema, UpdateTagSchema } from "@/lib/schemas";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-// PATCH /api/tags/:id  { name?, color? }  → { tag }
+// PATCH /api/tags/:id  { name?, color?, emoji? }  → { tag }
 export async function PATCH(req: Request, { params }: Ctx) {
   const auth = await getApiUser();
   if (!auth.ok) return auth.res;
@@ -22,7 +22,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
     .update(body.data)
     .eq("id", id.data)
     .eq("user_id", userId)
-    .select("id, name, kind, color, is_salary")
+    .select("id, name, kind, color, emoji, is_salary")
     .maybeSingle();
 
   if (error?.code === "23505") return jsonError("You already have a tag with that name", 409);

@@ -1,15 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api-client";
 import { formatINR, paiseToInput, rupeesToPaise } from "@/lib/money";
 import { formatDay, todayISO } from "@/lib/dates";
-import type { Kind, Method, Tag, Transaction } from "@/lib/types";
+import type { Kind, Method, Tag, TagSuggestion, Transaction } from "@/lib/types";
 
-// Bare-bones UI on purpose — layout matches the wireframe
-// (big form on the left, summary card on the right), styling comes later.
+const KIND_LABEL: Record<Kind, string> = { expense: "💸 Expense", income: "💰 Income" };
+const METHOD_LABEL: Record<Method, string> = { bank: "🏦 Bank / UPI", cash: "💵 Cash" };
+
+// manual = user tapped a tag (never overridden) · memory/ai = auto-picked from the title
+type TagSource = "manual" | "memory" | "ai" | null;
+const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+
 export function AddTransaction({
   editId,
   initialKind = "expense",
@@ -28,15 +33,20 @@ export function AddTransaction({
 
   const [kind, setKind] = useState<Kind>(initialKind);
   const [amount, setAmount] = useState(paiseToInput(presetAmount));
+  const [title, setTitle] = useState(presetSalary ? "Salary" : "");
   const [tagId, setTagId] = useState<string | null>(null);
+  const [tagSource, setTagSource] = useState<TagSource>(presetSalary ? "manual" : null);
   const [method, setMethod] = useState<Method>("bank");
   const [date, setDate] = useState(todayISO());
-  const [note, setNote] = useState("");
 
+  const [suggesting, setSuggesting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loadingEdit, setLoadingEdit] = useState(!!editId);
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+
+  const suggestCache = useRef(new Map<string, TagSuggestion>());
+  const requestId = useRef(0);
 
   const loadRecent = useCallback(async () => {
     try {
@@ -55,24 +65,66 @@ export function AddTransaction({
         if (presetSalary) setTagId(r.tags.find((t) => t.is_salary)?.id ?? null);
       })
       .catch((e) => setError(e.message));
-    queueMicrotask(loadRecent);
+    loadRecent();
   }, [loadRecent, presetSalary]);
 
-  // Prefill when editing
+  // Prefill when editing (the existing tag counts as a manual choice)
   useEffect(() => {
     if (!editId) return;
     api<{ transaction: Transaction }>(`/api/transactions/${editId}`)
       .then(({ transaction: t }) => {
         setKind(t.kind);
         setAmount(paiseToInput(t.amount));
+        setTitle(t.title ?? "");
         setTagId(t.tag?.id ?? null);
+        setTagSource(t.tag ? "manual" : null);
         setMethod(t.method);
         setDate(t.occurred_on);
-        setNote(t.note ?? "");
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoadingEdit(false));
   }, [editId]);
+
+  // Predict the tag from "What's it for?" (debounced; never overrides a manual pick)
+  useEffect(() => {
+    if (tagSource === "manual") return;
+    const key = `${kind}|${norm(title)}`;
+    if (norm(title).length < 2) return;
+
+    const apply = (s: TagSuggestion) => {
+      if (s.tag_id) {
+        setTagId(s.tag_id);
+        setTagSource(s.source);
+      } else if (tagSource !== null) {
+        setTagId(null); // previous guess no longer fits the new title
+        setTagSource(null);
+      }
+    };
+
+    const cached = suggestCache.current.get(key);
+    if (cached) {
+      apply(cached);
+      return;
+    }
+
+    const id = ++requestId.current;
+    const timer = setTimeout(async () => {
+      setSuggesting(true);
+      try {
+        const s = await api<TagSuggestion>("/api/tags/suggest", {
+          method: "POST",
+          json: { title: title.trim(), kind },
+        });
+        suggestCache.current.set(key, s);
+        if (id === requestId.current) apply(s);
+      } catch {
+        // suggestions are optional — stay quiet
+      } finally {
+        if (id === requestId.current) setSuggesting(false);
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [title, kind, tagSource]);
 
   const kindTags = tags.filter((t) => t.kind === kind);
   const selectedTag = tags.find((t) => t.id === tagId) ?? null;
@@ -80,7 +132,15 @@ export function AddTransaction({
 
   function switchKind(k: Kind) {
     setKind(k);
-    if (selectedTag && selectedTag.kind !== k) setTagId(null);
+    if (selectedTag && selectedTag.kind !== k) {
+      setTagId(null);
+      setTagSource(null);
+    }
+  }
+
+  function pickTag(id: string) {
+    setTagId(tagId === id ? null : id);
+    setTagSource("manual");
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -90,20 +150,22 @@ export function AddTransaction({
     setBusy(true);
     setError(null);
     setFlash(null);
-    const payload = {
-      kind, amount: amountPaise, tag_id: tagId, method, occurred_on: date, note: note.trim() || null,
-    };
+    const payload = { kind, amount: amountPaise, tag_id: tagId, method, occurred_on: date, title: title.trim() || null };
 
     try {
       if (editId) {
         await api(`/api/transactions/${editId}`, { method: "PATCH", json: payload });
-        router.push("/add");
+        router.push("/dashboard");
         return;
       }
       await api("/api/transactions", { method: "POST", json: payload });
-      setFlash(`Saved ${kind} of ${formatINR(amountPaise)}`);
+      // this title → tag pair is now remembered server-side; update the local cache too
+      if (title.trim() && tagId) suggestCache.current.set(`${kind}|${norm(title)}`, { tag_id: tagId, source: "memory" });
+      setFlash(`✅ Saved ${kind} of ${formatINR(amountPaise)}`);
       setAmount("");
-      setNote("");
+      setTitle("");
+      setTagId(null);
+      setTagSource(null);
       loadRecent();
     } catch (e) {
       setError((e as Error).message);
@@ -122,27 +184,35 @@ export function AddTransaction({
     }
   }
 
+  const tagHint = suggesting
+    ? "✨ Guessing…"
+    : tagSource === "memory"
+      ? "🧠 Remembered from last time"
+      : tagSource === "ai"
+        ? "✨ AI guess — tap another to change"
+        : null;
+
   if (loadingEdit) return <p>Loading…</p>;
 
   return (
     <div className="grid gap-8 md:grid-cols-[1fr_300px]">
       {/* ---------- FORM ---------- */}
       <form onSubmit={submit} className="flex flex-col gap-5">
-        <h1 className="text-2xl font-bold">{editId ? "Edit transaction" : "Add transaction"}</h1>
+        <h1 className="text-2xl font-bold">{editId ? "✏️ Edit transaction" : "➕ Add transaction"}</h1>
 
         <div className="flex gap-2">
           {(["expense", "income"] as const).map((k) => (
             <button
               key={k} type="button" onClick={() => switchKind(k)}
-              className={`rounded border px-4 py-2 capitalize ${kind === k ? "bg-black text-white" : ""}`}
+              className={`rounded border px-4 py-2 ${kind === k ? "bg-black text-white" : ""}`}
             >
-              {k}
+              {KIND_LABEL[k]}
             </button>
           ))}
         </div>
 
         <label className="flex flex-col gap-1">
-          <span>Amount (₹)</span>
+          <span>💰 Amount (₹)</span>
           <input
             value={amount} onChange={(e) => setAmount(e.target.value)}
             inputMode="decimal" placeholder="0" autoFocus required
@@ -150,17 +220,28 @@ export function AddTransaction({
           />
         </label>
 
+        <label className="flex flex-col gap-1">
+          <span>📝 What&apos;s it for?</span>
+          <input
+            value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80}
+            placeholder={kind === "expense" ? "e.g. Swiggy dinner, Uber to office" : "e.g. Salary, freelance project"}
+            className="rounded border p-3 text-lg"
+          />
+        </label>
+
         <div className="flex flex-col gap-2">
-          <span>
-            Tag <Link href="/tags" className="text-sm underline">(manage)</Link>
+          <span className="flex flex-wrap items-center gap-2">
+            🏷️ Tag
+            {tagHint && <span className="text-sm text-gray-500">{tagHint}</span>}
+            <Link href="/tags" className="ml-auto text-sm underline">Manage tags</Link>
           </span>
           <div className="flex flex-wrap gap-2">
             {kindTags.map((t) => (
               <button
-                key={t.id} type="button" onClick={() => setTagId(tagId === t.id ? null : t.id)}
+                key={t.id} type="button" onClick={() => pickTag(t.id)}
                 className={`flex items-center gap-1 rounded-full border px-3 py-1 ${tagId === t.id ? "border-2 border-black font-semibold" : ""}`}
               >
-                <span className="h-3 w-3 rounded-full" style={{ background: t.color }} />
+                <span>{t.emoji}</span>
                 {t.name}
               </button>
             ))}
@@ -171,23 +252,17 @@ export function AddTransaction({
           {(["bank", "cash"] as const).map((m) => (
             <button
               key={m} type="button" onClick={() => setMethod(m)}
-              className={`rounded border px-4 py-2 capitalize ${method === m ? "bg-black text-white" : ""}`}
+              className={`rounded border px-4 py-2 ${method === m ? "bg-black text-white" : ""}`}
             >
-              {m}
+              {METHOD_LABEL[m]}
             </button>
           ))}
         </div>
 
-        <div className="flex flex-wrap gap-4">
-          <label className="flex flex-col gap-1">
-            <span>Date</span>
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required className="rounded border p-2" />
-          </label>
-          <label className="flex flex-1 flex-col gap-1">
-            <span>Note (optional)</span>
-            <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} className="rounded border p-2" />
-          </label>
-        </div>
+        <label className="flex w-fit flex-col gap-1">
+          <span>📅 Date</span>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required className="rounded border p-2" />
+        </label>
 
         {error && <p className="text-sm text-red-600">{error}</p>}
         {flash && <p className="text-sm text-green-600">{flash}</p>}
@@ -196,7 +271,7 @@ export function AddTransaction({
           <button disabled={busy} className="rounded bg-black px-6 py-3 text-lg text-white disabled:opacity-50">
             {busy ? "Saving…" : editId ? "Save changes" : `Add ${kind}`}
           </button>
-          {editId && <Link href="/add" className="self-center underline">Cancel</Link>}
+          {editId && <Link href="/dashboard" className="self-center underline">Cancel</Link>}
         </div>
       </form>
 
@@ -208,10 +283,10 @@ export function AddTransaction({
             {kind === "income" ? "+" : "−"}
             {amountPaise ? formatINR(amountPaise) : "₹0"}
           </p>
+          <p className="font-medium">{title.trim() || "—"}</p>
           <p className="text-sm text-gray-600">
-            {selectedTag?.name ?? "No tag"} · <span className="capitalize">{method}</span> · {formatDay(date)}
+            {selectedTag ? `${selectedTag.emoji} ${selectedTag.name}` : "No tag"} · {METHOD_LABEL[method]} · {formatDay(date)}
           </p>
-          {note.trim() && <p className="text-sm text-gray-600">“{note.trim()}”</p>}
         </section>
 
         <section>
@@ -220,8 +295,8 @@ export function AddTransaction({
           <ul className="flex flex-col gap-2">
             {recent.map((t) => (
               <li key={t.id} className="text-sm">
-                <div className="flex justify-between">
-                  <span>{t.tag?.name ?? "Untagged"} <span className="text-gray-500 capitalize">· {t.method}</span></span>
+                <div className="flex justify-between gap-2">
+                  <span className="truncate">{t.tag?.emoji ?? "🏷️"} {t.title || t.tag?.name || "Untitled"}</span>
                   <span className={t.kind === "income" ? "text-green-600" : "text-red-600"}>
                     {t.kind === "income" ? "+" : "−"}{formatINR(t.amount)}
                   </span>
