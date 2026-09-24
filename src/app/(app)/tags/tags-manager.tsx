@@ -2,10 +2,24 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "@/lib/api-client";
+import { tintFromHex } from "@/lib/tag-color";
+import { stripEmoji } from "@/lib/emoji";
 import type { Kind, Tag } from "@/lib/types";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Chip } from "@/components/ui/chip";
+import { IconButton } from "@/components/ui/icon-button";
+import { EmojiPicker } from "@/components/ui/emoji-picker";
+import { SectionHead } from "@/components/ui/section-head";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { TextField } from "@/components/ui/text-field";
+import { TopBar } from "@/components/ui/top-bar";
 
-// Quick picks — any single emoji works (paste or use your keyboard's emoji picker)
-const EMOJI_PICKS = ["🍔", "☕", "🛒", "🚕", "⛽", "🏠", "🧾", "📱", "🛍️", "🎬", "🎮", "✈️", "💊", "🏋️", "📚", "🐶", "💇", "🎁", "💼", "🧑‍💻", "📈", "✨", "📦"];
+const KIND_OPTIONS = [
+  { value: "expense", label: "Expense" },
+  { value: "income", label: "Income" },
+];
+const errorText = { margin: 0, fontSize: 14, color: "var(--negative)" } as const;
 
 export function TagsManager() {
   const [tags, setTags] = useState<Tag[]>([]);
@@ -28,51 +42,57 @@ export function TagsManager() {
     queueMicrotask(load);
   }, [load]);
 
-  if (loading) return <p>Loading…</p>;
-
   return (
-    <div className="flex flex-col gap-8">
-      <AddTagForm onAdded={load} />
-      {error && <p className="text-sm text-red-600">{error}</p>}
+    <div style={{ display: "flex", flexDirection: "column", gap: 24, maxWidth: 760 }}>
+      <TopBar title="Tags" />
 
-      {(["expense", "income"] as const).map((kind) => (
-        <section key={kind}>
-          <h2 className="mb-2 font-semibold">{kind === "expense" ? "💸 Expense tags" : "💰 Income tags"}</h2>
-          <ul className="flex flex-col gap-2">
-            {tags
-              .filter((t) => t.kind === kind)
-              .map((t) => (
-                // key includes editable fields so local state resets after reload
-                <TagRow key={`${t.id}-${t.name}-${t.color}-${t.emoji}`} tag={t} onChanged={load} />
-              ))}
-          </ul>
-        </section>
-      ))}
+      <AddTagForm onAdded={load} />
+      {error && <p style={errorText}>{error}</p>}
+      {loading && <p style={{ margin: 0, color: "var(--text-secondary)" }}>Loading…</p>}
+
+      {!loading &&
+        (["expense", "income"] as const).map((kind) => {
+          const rows = tags.filter((t) => t.kind === kind);
+          if (rows.length === 0) return null;
+          return (
+            <section key={kind} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <SectionHead title={kind === "expense" ? "Expense tags" : "Income tags"} />
+              <Card padding="none" style={{ padding: "0 18px" }}>
+                {rows.map((t, i) => (
+                  // key includes editable fields so local state resets after reload
+                  <TagRow
+                    key={`${t.id}-${t.name}-${t.color}-${t.emoji}`}
+                    tag={t}
+                    divider={i > 0}
+                    onChanged={load}
+                  />
+                ))}
+              </Card>
+            </section>
+          );
+        })}
     </div>
   );
 }
 
-function EmojiInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [open, setOpen] = useState(false);
+function ColorInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <span className="relative inline-block">
-      <button type="button" onClick={() => setOpen((o) => !o)} className="rounded border px-2 py-1 text-xl" aria-label="Pick emoji">
-        {value || "🏷️"}
-      </button>
-      {open && (
-        <span className="absolute z-10 mt-1 flex w-64 flex-wrap gap-1 rounded border bg-white p-2 shadow">
-          {EMOJI_PICKS.map((e) => (
-            <button key={e} type="button" className="text-xl" onClick={() => { onChange(e); setOpen(false); }}>
-              {e}
-            </button>
-          ))}
-          <input
-            placeholder="or type/paste one" maxLength={16} className="mt-1 w-full rounded border p-1 text-sm text-black"
-            onChange={(ev) => ev.target.value && onChange(ev.target.value.trim())}
-          />
-        </span>
-      )}
-    </span>
+    <input
+      type="color"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      aria-label="Tag colour"
+      style={{
+        width: 44,
+        height: 44,
+        flex: "none",
+        padding: 0,
+        border: 0,
+        borderRadius: "50%",
+        background: "transparent",
+        cursor: "pointer",
+      }}
+    />
   );
 }
 
@@ -101,26 +121,37 @@ function AddTagForm({ onAdded }: { onAdded: () => void }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
-      <EmojiInput value={emoji} onChange={setEmoji} />
-      <input
-        value={name} onChange={(e) => setName(e.target.value)}
-        placeholder="New tag name" maxLength={40} required className="rounded border p-2"
-      />
-      <select value={kind} onChange={(e) => setKind(e.target.value as Kind)} className="rounded border p-2">
-        <option value="expense">💸 Expense</option>
-        <option value="income">💰 Income</option>
-      </select>
-      <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-      <button disabled={busy} className="rounded bg-black px-3 py-2 text-white disabled:opacity-50">
-        Add
-      </button>
-      {error && <p className="w-full text-sm text-red-600">{error}</p>}
+    <form onSubmit={submit}>
+      <Card padding="lg" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div style={{ fontSize: 17, fontWeight: 600 }}>New tag</div>
+        <SegmentedControl
+          fullWidth
+          options={KIND_OPTIONS}
+          value={kind}
+          onChange={(v) => setKind(v as Kind)}
+        />
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <EmojiPicker value={emoji} onChange={setEmoji} />
+          <ColorInput value={color} onChange={setColor} />
+          <TextField
+            value={name}
+            onChange={(v) => setName(stripEmoji(v))}
+            placeholder="Tag name"
+            maxLength={40}
+            required
+            style={{ flex: 1, minWidth: 180 }}
+          />
+          <Button type="submit" disabled={busy || !name.trim()}>
+            {busy ? "Adding…" : "Add"}
+          </Button>
+        </div>
+        {error && <p style={errorText}>{error}</p>}
+      </Card>
     </form>
   );
 }
 
-function TagRow({ tag, onChanged }: { tag: Tag; onChanged: () => void }) {
+function TagRow({ tag, divider, onChanged }: { tag: Tag; divider?: boolean; onChanged: () => void }) {
   const [name, setName] = useState(tag.name);
   const [color, setColor] = useState(tag.color);
   const [emoji, setEmoji] = useState(tag.emoji);
@@ -128,6 +159,7 @@ function TagRow({ tag, onChanged }: { tag: Tag; onChanged: () => void }) {
   const [error, setError] = useState<string | null>(null);
 
   const dirty = name.trim() !== tag.name || color !== tag.color || emoji !== tag.emoji;
+  const tint = tintFromHex(color);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -161,17 +193,46 @@ function TagRow({ tag, onChanged }: { tag: Tag; onChanged: () => void }) {
   };
 
   return (
-    <li className="flex flex-wrap items-center gap-2">
-      <EmojiInput value={emoji} onChange={setEmoji} />
-      <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-      <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} className="rounded border p-1" />
-      <span className="text-sm text-gray-500">{tag.usage} used</span>
-      {tag.is_salary && <span className="text-xs text-gray-500">(payday reminders)</span>}
-      {dirty && <button onClick={save} disabled={busy} className="text-sm underline">Save</button>}
-      {!tag.is_salary && (
-        <button onClick={remove} disabled={busy} className="text-sm text-red-600 underline">Delete</button>
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        flexWrap: "wrap",
+        padding: "14px 0",
+        borderTop: divider ? "1px solid var(--border-subtle)" : "none",
+      }}
+    >
+      <EmojiPicker value={emoji} onChange={setEmoji} tint={tint.bg} />
+      <ColorInput value={color} onChange={setColor} />
+      <TextField
+        value={name}
+        onChange={(v) => setName(stripEmoji(v))}
+        maxLength={40}
+        style={{ flex: 1, minWidth: 160 }}
+      />
+      <Chip variant="tag" color={color}>
+        {tag.usage} used
+      </Chip>
+      {tag.is_salary && (
+        <Chip variant="outline" icon="banknote">
+          Payday
+        </Chip>
       )}
-      {error && <p className="w-full text-sm text-red-600">{error}</p>}
-    </li>
+      {tag.is_savings && (
+        <Chip variant="outline" icon="piggy-bank">
+          Saved card
+        </Chip>
+      )}
+      {dirty && (
+        <Button size="sm" onClick={save} disabled={busy}>
+          Save
+        </Button>
+      )}
+      {!tag.is_salary && !tag.is_savings && (
+        <IconButton icon="trash" label={`Delete ${tag.name}`} variant="ghost" onClick={remove} disabled={busy} />
+      )}
+      {error && <p style={{ ...errorText, width: "100%" }}>{error}</p>}
+    </div>
   );
 }

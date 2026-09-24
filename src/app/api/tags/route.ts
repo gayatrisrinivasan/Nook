@@ -4,7 +4,7 @@ import { readJson, dbError, jsonError } from "@/lib/api";
 import { CreateTagSchema, KindSchema } from "@/lib/schemas";
 
 const MAX_TAGS = 50;
-const COLUMNS = "id, name, kind, color, emoji, is_salary";
+const COLUMNS = "id, name, kind, color, emoji, is_salary, is_savings";
 
 // GET /api/tags?kind=income|expense  → { tags: Tag[] } (with usage counts)
 export async function GET(req: Request) {

@@ -1,5 +1,7 @@
 import Groq from "groq-sdk";
 import { z } from "zod";
+import { formatMoney } from "@/lib/money";
+import type { Currency } from "@/lib/currency";
 import { filterInsight } from "@/lib/insight-filter";
 import type { Facts } from "@/lib/stats";
 import type { Kind } from "@/lib/types";
@@ -27,13 +29,18 @@ export const InsightSchema = z.object({
 });
 export type Insight = z.infer<typeof InsightSchema>;
 
-const SYSTEM_PROMPT = `You are Nook's money coach: warm, practical and concise. The user lives in India.
+const EXAMPLE_AMOUNT = (c: Currency) => `${formatMoney(1_250_000, c.code)} or ${formatMoney(420_000, c.code)}`;
 
-You receive FACTS as JSON. Every amount is in whole Indian rupees and has already been calculated.
+// The user's currency decides how the model writes money, so the prompt is built
+// per request rather than being a module constant.
+const systemPrompt = (currency: Currency) => `You are Nook's money coach: warm, practical and concise.
+
+You receive FACTS as JSON. Every amount is in whole ${currency.label}s and has already been calculated.
 
 Rules:
 - Use ONLY numbers that appear in FACTS. Do not invent numbers, merchants, events or reasons. Do not do new arithmetic beyond simple comparisons.
-- Write money like ₹12,500 using Indian digit grouping (₹1,25,000). Never write "lakh", "k" or "Rs".
+- Write money with the ${currency.symbol} symbol and ${currency.locale} digit grouping, e.g. ${EXAMPLE_AMOUNT(currency)}. Never abbreviate with "k", "lakh" or "m", and never spell the currency out.
+- "savings" and "lastMonthSavings" are money deliberately set aside, not spending. Never add them to the spending total or call them an expense.
 - If isCurrentMonth is true, the month is still in progress: say so, and prefer pace.projectedMonthExpense and the "same days last month" comparison over raw totals.
 - Prioritise the user's interests (facts.interests) when choosing what to talk about.
 - If facts.focus is present, the ENTIRE response must be about that one tag. Use the other facts only as context.
@@ -57,7 +64,7 @@ Reply with ONLY a JSON object in exactly this shape:
 {
   "headline": "one short sentence, max 12 words",
   "summary": "2-3 sentence overview",
-  "highlight": { "label": "short label", "value": "the single most important number, e.g. ₹4,200", "detail": "one sentence on why it matters" },
+  "highlight": { "label": "short label", "value": "the single most important number, written with the currency symbol", "detail": "one sentence on why it matters" },
   "observations": [ { "title": "max 6 words", "detail": "1-2 sentences", "tone": "good" | "neutral" | "watch" } ],
   "tips": [ { "title": "max 6 words", "detail": "1-2 actionable sentences" } ]
 }
@@ -72,7 +79,7 @@ type Msg = Parameters<Groq["chat"]["completions"]["create"]>[0]["messages"][numb
 
 export async function generateInsight(facts: Facts): Promise<Insight> {
   const messages: Msg[] = [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: systemPrompt(facts.currency) },
     { role: "user", content: `FACTS:\n${JSON.stringify(facts)}` },
   ];
   let best: Insight | null = null;

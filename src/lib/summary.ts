@@ -6,8 +6,8 @@ type RawTagRow = {
   kind: Kind; tag_id: string | null; name: string | null; color: string | null; emoji: string | null;
   total: number; cnt: number;
 };
-type RawDay = { day: string; income: number; expense: number };
-type RawMonth = { month: string; income: number; expense: number };
+type RawDay = { day: string; income: number; expense: number; savings: number };
+type RawMonth = { month: string; income: number; expense: number; savings: number };
 
 const n = (v: unknown) => Number(v ?? 0);
 const pctChange = (cur: number, prev: number) =>
@@ -27,9 +27,12 @@ export async function getSummary(
 
   const income = n(data.income);
   const expense = n(data.expense);
-  const net = income - expense;
+  const savings = n(data.savings);
+  // What's actually left: earnings minus spending minus what was set aside.
+  const net = income - expense - savings;
   const prevIncome = n(data.prev?.income);
   const prevExpense = n(data.prev?.expense);
+  const prevSavings = n(data.prev?.savings);
 
   // Tag breakdown split by kind, with % share
   const tagRows = (data.by_tag ?? []) as RawTagRow[];
@@ -56,7 +59,7 @@ export async function getSummary(
     const iso = d.toISOString().slice(0, 10);
     if (iso >= end || (isCurrent && iso > today)) break;
     const row = dayMap.get(iso);
-    daily.push({ day: iso, income: n(row?.income), expense: n(row?.expense) });
+    daily.push({ day: iso, income: n(row?.income), expense: n(row?.expense), savings: n(row?.savings) });
   }
 
   // Fill all 6 trend months, including empty ones
@@ -64,7 +67,7 @@ export async function getSummary(
   const trend = [5, 4, 3, 2, 1, 0].map((i) => {
     const m = shiftMonth(month, -i);
     const row = trendMap.get(m);
-    return { month: m, income: n(row?.income), expense: n(row?.expense) };
+    return { month: m, income: n(row?.income), expense: n(row?.expense), savings: n(row?.savings) };
   });
 
   const byMethod = {
@@ -75,17 +78,30 @@ export async function getSummary(
   const bank = n(data.balances?.bank);
   const cash = n(data.balances?.cash);
 
+  // The goal tracks money deliberately set aside under the Savings tag, not
+  // whatever happened to be left over at the end of the month.
   const target = n(profile?.monthly_saving_goal);
-  const saved = Math.max(net, 0);
+  const saved = savings;
 
   return {
     month,
     income,
     expense,
+    savings,
     net,
     count: n(data.count),
-    prev: { month: shiftMonth(month, -1), income: prevIncome, expense: prevExpense, net: prevIncome - prevExpense },
-    change: { income: pctChange(income, prevIncome), expense: pctChange(expense, prevExpense) },
+    prev: {
+      month: shiftMonth(month, -1),
+      income: prevIncome,
+      expense: prevExpense,
+      savings: prevSavings,
+      net: prevIncome - prevExpense - prevSavings,
+    },
+    change: {
+      income: pctChange(income, prevIncome),
+      expense: pctChange(expense, prevExpense),
+      savings: pctChange(savings, prevSavings),
+    },
     byTag: { income: totalsFor("income", income), expense: totalsFor("expense", expense) },
     byMethod,
     daily,

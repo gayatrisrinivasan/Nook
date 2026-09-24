@@ -3,20 +3,21 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { api } from "@/lib/api-client";
-import { formatINR } from "@/lib/money";
+import { formatMoney } from "@/lib/money";
+import { useCurrency } from "@/lib/currency-context";
+import { describeSchedule } from "@/lib/salary-schedule";
+import { WEEKDAYS } from "@/lib/constants";
+import { formatDay } from "@/lib/dates";
 import type { SalaryPrompt as Prompt } from "@/lib/salary";
-
-const ordinal = (n: number) => {
-  const s = ["th", "st", "nd", "rd"];
-  const v = n % 100;
-  return n + (s[(v - 20) % 10] || s[v] || s[0]);
-};
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 
 // Mounted once in the (app) layout. Re-checks on every navigation,
 // so it disappears as soon as the salary is logged.
 export function SalaryPrompt() {
   const pathname = usePathname();
   const router = useRouter();
+  const currency = useCurrency();
   const [prompt, setPrompt] = useState<Prompt | null>(null);
 
   useEffect(() => {
@@ -46,33 +47,41 @@ export function SalaryPrompt() {
   };
 
   return (
-    <div
-      role="dialog" aria-modal="true" aria-labelledby="salary-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onKeyDown={(e) => e.key === "Escape" && snooze("later")}
+    <Dialog
+      icon="banknote"
+      title="Did your salary come in?"
+      description={`You're paid ${describeSchedule(prompt.schedule, WEEKDAYS)}, so one was due on ${formatDay(
+        prompt.dueOn
+      )}. Logging it keeps your balance and insights accurate.${
+        prompt.lastAmount ? ` Last time: ${formatMoney(prompt.lastAmount, currency.code)}.` : ""
+      }`}
+      onClose={() => snooze("later")}
+      actions={
+        <>
+          <Button variant="secondary" onClick={() => snooze("later")}>
+            Not yet
+          </Button>
+          <Button onClick={addIt}>Add salary</Button>
+        </>
+      }
     >
-      <div className="w-full max-w-sm rounded bg-white p-6 text-black shadow-lg">
-        <p className="text-4xl">💸</p>
-        <h2 id="salary-title" className="mt-2 text-xl font-bold">Did you get your salary yet?</h2>
-        <p className="mt-1 text-gray-600">
-          Payday was the {ordinal(prompt.payday)}. Logging it keeps your balance and insights accurate.
-        </p>
-        {prompt.lastAmount && (
-          <p className="mt-1 text-sm text-gray-500">Last time: {formatINR(prompt.lastAmount)}</p>
-        )}
-
-        <div className="mt-5 flex flex-col gap-2">
-          <button autoFocus onClick={addIt} className="rounded bg-black p-3 text-white">
-            Yes, add it
-          </button>
-          <button onClick={() => snooze("later")} className="rounded border p-3">
-            Not yet — ask me tomorrow
-          </button>
-          <button onClick={() => snooze("month")} className="text-sm text-gray-500 underline">
-            Don&apos;t ask again this month
-          </button>
-        </div>
-      </div>
-    </div>
+      <button
+        type="button"
+        onClick={() => snooze("month")}
+        style={{
+          alignSelf: "flex-start",
+          border: 0,
+          background: "transparent",
+          padding: 0,
+          fontFamily: "inherit",
+          fontSize: 14,
+          color: "var(--text-secondary)",
+          textDecoration: "underline",
+          cursor: "pointer",
+        }}
+      >
+        Don&apos;t ask again this month
+      </button>
+    </Dialog>
   );
 }

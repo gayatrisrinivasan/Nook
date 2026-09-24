@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Document, Font, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
-import { formatINR } from "@/lib/money";
+import { formatMoney } from "@/lib/money";
+import type { CurrencyCode } from "@/lib/currency";
 import { formatDay, formatMonth } from "@/lib/dates";
 import type { Summary, Transaction } from "@/lib/types";
 
@@ -20,11 +21,15 @@ if (HAS_FONT) {
 Font.registerHyphenationCallback((word) => [word]); // never hyphenate
 
 const FAMILY = HAS_FONT ? "Noto Sans" : "Helvetica";
-const money = (paise: number) => {
-  const s = formatINR(Math.abs(paise));
-  return HAS_FONT ? s : s.replace("₹", "Rs. ");
-};
-const signed = (paise: number) => `${paise < 0 ? "-" : ""}${money(paise)}`;
+
+// Without the bundled font, Helvetica has no ₹ glyph — fall back to "Rs.".
+function formatters(code: CurrencyCode) {
+  const money = (minor: number) => {
+    const out = formatMoney(Math.abs(minor), code);
+    return HAS_FONT ? out : out.replace("₹", "Rs. ");
+  };
+  return { money, signed: (minor: number) => `${minor < 0 ? "-" : ""}${money(minor)}` };
+}
 
 // ---------- Styles ----------
 const C = { ink: "#111111", muted: "#6b7280", line: "#e5e7eb", soft: "#f5f5f4", green: "#15803d", red: "#b91c1c" };
@@ -61,9 +66,13 @@ export type StatementData = {
   email: string | null;
   summary: Summary;
   transactions: Transaction[]; // oldest first
+  currency: CurrencyCode;
 };
 
-function Statement({ month, statementNo, issuedOn, name, email, summary: sm, transactions }: StatementData) {
+function Statement({ month, statementNo, issuedOn, name, email, summary: sm, transactions, currency }: StatementData) {
+  const { money, signed } = formatters(currency);
+  // Every entry hits the ledger, so the debit column covers spending AND savings.
+  const totalOut = sm.expense + sm.savings;
   const closing = sm.balances.total;
   const opening = closing - sm.net;
   const runningBalances = transactions.reduce<number[]>((acc, t) => {
@@ -115,7 +124,8 @@ function Statement({ month, statementNo, issuedOn, name, email, summary: sm, tra
           </View>
           <View style={s.box}>
             <Text style={s.label}>Money out</Text>
-            <Text style={[s.boxValue, { color: C.red }]}>-{money(sm.expense)}</Text>
+            <Text style={[s.boxValue, { color: C.red }]}>-{money(totalOut)}</Text>
+            {sm.savings > 0 && <Text style={s.muted}>incl. {money(sm.savings)} saved</Text>}
           </View>
           <View style={s.boxDark}>
             <Text style={[s.label, { color: "#d1d5db" }]}>Closing balance</Text>
@@ -198,7 +208,7 @@ function Statement({ month, statementNo, issuedOn, name, email, summary: sm, tra
             ))}
             <View style={s.total} wrap={false}>
               <Text style={{ width: "66%" }}>Totals</Text>
-              <Text style={[{ width: COL.debit, color: C.red }, s.right]}>{money(sm.expense)}</Text>
+              <Text style={[{ width: COL.debit, color: C.red }, s.right]}>{money(totalOut)}</Text>
               <Text style={[{ width: COL.credit, color: C.green }, s.right]}>{money(sm.income)}</Text>
               <Text style={[{ width: COL.bal }, s.right]}>{signed(closing)}</Text>
             </View>

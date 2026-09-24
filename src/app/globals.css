@@ -1,26 +1,239 @@
 @import "tailwindcss";
 
+/* Nook design tokens — ported from the Nook Design System (claude.ai/design).
+   Warm stone neutrals, ink as the primary accent, green/red reserved for money direction. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Stone neutrals (warm, very low chroma) */
+  --stone-0: #ffffff;
+  --stone-50: #f6f5f2;
+  --stone-100: #efeeea;
+  --stone-150: #e9e7e2;
+  --stone-200: #e2e0da;
+  --stone-300: #cdcac2;
+  --stone-400: #a29f97;
+  --stone-500: #77746d;
+  --stone-600: #57554f;
+  --stone-800: #2a2926;
+  --stone-900: #161614;
+
+  /* Money direction — same lightness/chroma, hue varies */
+  --green-600: oklch(0.55 0.12 155);
+  --green-100: oklch(0.955 0.03 155);
+  --red-600: oklch(0.56 0.14 28);
+  --red-100: oklch(0.955 0.025 28);
+  --amber-600: oklch(0.6 0.12 70);
+  --amber-100: oklch(0.96 0.035 80);
+
+  /* Category tints — soft pastel card/tag grounds */
+  --tint-sand: #efe9de;
+  --tint-sage: #e4ede2;
+  --tint-lilac: #ece5ef;
+  --tint-sky: #e1eaf1;
+  --tint-rose: #f3e3e0;
+  --tint-sand-ink: #6e5b3a;
+  --tint-sage-ink: #3f5e3f;
+  --tint-lilac-ink: #5d4768;
+  --tint-sky-ink: #3b566c;
+  --tint-rose-ink: #7a3f36;
+
+  /* Semantic aliases */
+  --bg-app: var(--stone-50);
+  --surface-card: var(--stone-0);
+  --surface-inset: var(--stone-100);
+  --surface-hover: var(--stone-150);
+  --surface-inverse: var(--stone-900);
+  --surface-inverse-hover: var(--stone-800);
+  --overlay-scrim: rgba(22, 22, 20, 0.32);
+
+  --text-primary: var(--stone-900);
+  --text-secondary: var(--stone-500);
+  --text-tertiary: var(--stone-400);
+  --text-inverse: var(--stone-0);
+  --text-inverse-secondary: #b5b2aa;
+
+  --border-subtle: var(--stone-200);
+  --border-strong: var(--stone-900);
+
+  --positive: var(--green-600);
+  --positive-bg: var(--green-100);
+  --negative: var(--red-600);
+  --negative-bg: var(--red-100);
+  --warning: var(--amber-600);
+  --warning-bg: var(--amber-100);
+
+  --focus-ring: 0 0 0 3px rgba(22, 22, 20, 0.14);
+
+  /* Radius */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+  --radius-control: var(--radius-md);
+  --radius-row: var(--radius-lg);
+  --radius-card: var(--radius-xl);
+
+  /* Elevation — Nook is flat: shadows exist only for things that float above the page */
+  --shadow-thumb: 0 1px 2px rgba(22, 22, 20, 0.08), 0 2px 6px rgba(22, 22, 20, 0.06);
+  --shadow-float: 0 12px 32px rgba(22, 22, 20, 0.12), 0 2px 6px rgba(22, 22, 20, 0.06);
+  --shadow-nav: 0 -1px 0 var(--stone-200);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.6, 0, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+  --press-scale: 0.97;
+
+  /* Spacing / layout */
+  --gutter-mobile: 16px;
+  --gutter-desktop: 32px;
+  --content-max: 1120px;
+  --sidenav-width: 248px;
+  --bottomnav-height: 72px;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --color-background: var(--bg-app);
+  --color-foreground: var(--text-primary);
+  --font-sans: var(--font-figtree);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+body {
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------------------------------------------------------------------------
+   Layout utilities.
+
+   The kit switches at 900px between a side rail and a bottom tab bar. Doing that
+   in CSS rather than with a JS media-query hook keeps the server and client
+   markup identical, so there's no flash of the mobile layout on a desktop load.
+   --------------------------------------------------------------------------- */
+.nook-shell {
+  display: flex;
+  min-height: 100vh;
+  background: var(--bg-app);
+}
+.nook-main {
+  flex: 1;
+  min-width: 0;
+  padding: 12px var(--gutter-mobile) calc(var(--bottomnav-height) + 32px);
+}
+.nook-main-inner {
+  max-width: var(--content-max);
+  margin: 0 auto;
+}
+.nook-sidenav {
+  display: none;
+}
+.nook-bottomnav {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 10;
+}
+
+/* Visibility helpers — `revert` restores each element's own display value. */
+.nook-desktop-only {
+  display: none;
+}
+
+/* Responsive grids, named for what they hold rather than their column count. */
+.nook-quick-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.nook-stat-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.nook-split,
+.nook-split-form,
+.nook-split-wide {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: start;
+  gap: 20px;
+}
+.nook-split {
+  gap: 24px;
+}
+
+@media (min-width: 900px) {
+  .nook-main {
+    padding: 28px var(--gutter-desktop) 48px 8px;
+  }
+  .nook-sidenav {
+    display: block;
+    flex: none;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+  }
+  .nook-bottomnav {
+    display: none;
+  }
+  .nook-mobile-only {
+    display: none;
+  }
+  .nook-desktop-only {
+    display: revert;
+  }
+  .nook-quick-actions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .nook-stat-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .nook-split {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  }
+  .nook-split-form {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  }
+  .nook-split-wide {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* A chip that is really a checkbox. `:has()` lets it show its own checked state,
+   so the interests picker keeps working in a plain server-action form. */
+.nook-check-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+.nook-check-chip input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.nook-check-chip:has(input:checked) {
+  background: var(--surface-inverse);
+  box-shadow: none;
+  color: var(--text-inverse);
+}
+.nook-check-chip:has(input:focus-visible) {
+  box-shadow: var(--focus-ring);
 }

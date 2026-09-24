@@ -4,12 +4,32 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api-client";
-import { formatINR, paiseToInput, rupeesToPaise } from "@/lib/money";
+import { formatMoney, minorToInput, toMinorUnits } from "@/lib/money";
+import { useCurrency } from "@/lib/currency-context";
 import { formatDay, todayISO } from "@/lib/dates";
+import { TaglessTint } from "@/lib/tag-color";
+import { capitalize, txTitle } from "@/lib/text";
 import type { Kind, Method, Tag, TagSuggestion, Transaction } from "@/lib/types";
+import { Amount } from "@/components/ui/amount";
+import { AmountField } from "@/components/ui/amount-field";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Chip } from "@/components/ui/chip";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { TextField } from "@/components/ui/text-field";
+import { Toast } from "@/components/ui/toast";
+import { TopBar } from "@/components/ui/top-bar";
+import { TransactionRow } from "@/components/ui/transaction-row";
 
-const KIND_LABEL: Record<Kind, string> = { expense: "💸 Expense", income: "💰 Income" };
-const METHOD_LABEL: Record<Method, string> = { bank: "🏦 Bank / UPI", cash: "💵 Cash" };
+const KIND_OPTIONS = [
+  { value: "expense", label: "Expense" },
+  { value: "income", label: "Income" },
+];
+const METHOD_OPTIONS = [
+  { value: "bank", label: "Bank", icon: "landmark" as const },
+  { value: "cash", label: "Cash", icon: "banknote" as const },
+];
+const METHOD_LABEL: Record<Method, string> = { bank: "Bank / UPI", cash: "Cash" };
 
 // manual = user tapped a tag (never overridden) · memory/ai = auto-picked from the title
 type TagSource = "manual" | "memory" | "keyword" | "ai" | null;
@@ -27,12 +47,13 @@ export function AddTransaction({
   presetAmount?: number; // paise
 }) {
   const router = useRouter();
+  const currency = useCurrency();
 
   const [tags, setTags] = useState<Tag[]>([]);
   const [recent, setRecent] = useState<Transaction[]>([]);
 
   const [kind, setKind] = useState<Kind>(initialKind);
-  const [amount, setAmount] = useState(paiseToInput(presetAmount));
+  const [amount, setAmount] = useState(minorToInput(presetAmount));
   const [title, setTitle] = useState(presetSalary ? "Salary" : "");
   const [tagId, setTagId] = useState<string | null>(null);
   const [tagSource, setTagSource] = useState<TagSource>(presetSalary ? "manual" : null);
@@ -58,6 +79,13 @@ export function AddTransaction({
     }
   }, []);
 
+  // The "saved" toast clears itself so it doesn't linger over the next entry.
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), 3200);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
   // Tags + recent list
   useEffect(() => {
     api<{ tags: Tag[] }>("/api/tags")
@@ -75,7 +103,7 @@ export function AddTransaction({
     api<{ transaction: Transaction }>(`/api/transactions/${editId}`)
       .then(({ transaction: t }) => {
         setKind(t.kind);
-        setAmount(paiseToInput(t.amount));
+        setAmount(minorToInput(t.amount));
         setTitle(t.title ?? "");
         setTagId(t.tag?.id ?? null);
         setTagSource(t.tag ? "manual" : null);
@@ -86,7 +114,7 @@ export function AddTransaction({
       .finally(() => setLoadingEdit(false));
   }, [editId]);
 
-  // Predict the tag from "What's it for?" (debounced; never overrides a manual pick)
+  // Predict the tag from the note (debounced; never overrides a manual pick)
   useEffect(() => {
     // Order matters: cleared here, then re-set to true below in the same run if the
     // (possibly cached) lookup misses. Deferring this would let a stale "true" win.
@@ -137,10 +165,10 @@ export function AddTransaction({
 
   const kindTags = tags.filter((t) => t.kind === kind);
   const selectedTag = tags.find((t) => t.id === tagId) ?? null;
-  const amountPaise = rupeesToPaise(amount);
+  const amountMinor = toMinorUnits(amount);
 
-  function switchKind(k: Kind) {
-    setKind(k);
+  function switchKind(k: string) {
+    setKind(k as Kind);
     if (selectedTag && selectedTag.kind !== k) {
       setTagId(null);
       setTagSource(null);
@@ -155,23 +183,23 @@ export function AddTransaction({
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!amountPaise) return setError("Enter an amount greater than ₹0 (max 2 decimals)");
+    if (!amountMinor) return setError("Enter an amount greater than zero (max 2 decimals)");
 
     setBusy(true);
     setError(null);
     setFlash(null);
-    const payload = { kind, amount: amountPaise, tag_id: tagId, method, occurred_on: date, title: title.trim() || null };
+    const payload = { kind, amount: amountMinor, tag_id: tagId, method, occurred_on: date, title: title.trim() || null };
 
     try {
       if (editId) {
         await api(`/api/transactions/${editId}`, { method: "PATCH", json: payload });
-        router.push("/dashboard");
+        router.push("/activity");
         return;
       }
       await api("/api/transactions", { method: "POST", json: payload });
       // this title → tag pair is now remembered server-side; update the local cache too
       if (title.trim() && tagId) suggestCache.current.set(`${kind}|${norm(title)}`, { tag_id: tagId, source: "memory" });
-      setFlash(`✅ Saved ${kind} of ${formatINR(amountPaise)}`);
+      setFlash(`${kind === "income" ? "Income" : "Expense"} of ${formatMoney(amountMinor, currency.code)} added`);
       setAmount("");
       setTitle("");
       setTagId(null);
@@ -184,145 +212,168 @@ export function AddTransaction({
     }
   }
 
-  async function remove(t: Transaction) {
-    if (!confirm(`Delete ${t.kind} of ${formatINR(t.amount)}?`)) return;
+  async function removeCurrent() {
+    if (!editId || !confirm("Delete this transaction?")) return;
+    setBusy(true);
     try {
-      await api(`/api/transactions/${t.id}`, { method: "DELETE" });
-      loadRecent();
+      await api(`/api/transactions/${editId}`, { method: "DELETE" });
+      router.push("/activity");
     } catch (e) {
       setError((e as Error).message);
+      setBusy(false);
     }
   }
 
   const tagHint = suggesting
-    ? "✨ Guessing…"
+    ? "Guessing…"
     : tagSource === "memory"
-      ? "🧠 Remembered from last time"
+      ? "Remembered from last time"
       : tagSource === "ai" || tagSource === "keyword"
-        ? "✨ Auto-picked — tap another to change"
+        ? "Auto-picked — tap another to change"
         : noMatch && !tagId
-          ? "🤷 Couldn't guess — pick one and Nook will remember"
+          ? "Couldn't guess — pick one and Nook will remember"
           : null;
 
-  if (loadingEdit) return <p>Loading…</p>;
+  const heading = editId ? "Edit transaction" : kind === "income" ? "Add income" : "Add expense";
+
+  if (loadingEdit) {
+    return <p style={{ color: "var(--text-secondary)" }}>Loading…</p>;
+  }
 
   return (
-    <div className="grid gap-8 md:grid-cols-[1fr_300px]">
-      {/* ---------- FORM ---------- */}
-      <form onSubmit={submit} className="flex flex-col gap-5">
-        <h1 className="text-2xl font-bold">{editId ? "✏️ Edit transaction" : "➕ Add transaction"}</h1>
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <TopBar onBack={() => router.back()} title={heading} />
 
-        <div className="flex gap-2">
-          {(["expense", "income"] as const).map((k) => (
-            <button
-              key={k} type="button" onClick={() => switchKind(k)}
-              className={`rounded border px-4 py-2 ${kind === k ? "bg-black text-white" : ""}`}
-            >
-              {KIND_LABEL[k]}
-            </button>
-          ))}
+      <div className="nook-split-form">
+        <form onSubmit={submit}>
+          <Card padding="lg" style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+            <SegmentedControl fullWidth options={KIND_OPTIONS} value={kind} onChange={switchKind} />
+
+            <AmountField
+              value={amount}
+              onChange={setAmount}
+              kind={kind}
+              currency={currency.symbol}
+              label="Amount"
+              autoFocus
+              style={{ padding: "12px 0" }}
+            />
+
+            <TextField
+              label="What's it for?"
+              placeholder={kind === "expense" ? "e.g. Swiggy dinner, Uber to office" : "e.g. Salary, freelance project"}
+              value={title}
+              onChange={setTitle}
+              icon="pencil-line"
+              maxLength={80}
+            />
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-secondary)" }}>Tag</span>
+                {tagHint && <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{tagHint}</span>}
+                <Link
+                  href="/tags"
+                  style={{ marginLeft: "auto", fontSize: 13, fontWeight: 600, color: "var(--text-secondary)" }}
+                >
+                  Manage tags
+                </Link>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {kindTags.map((t) => (
+                  <Chip key={t.id} emoji={t.emoji} selected={tagId === t.id} onClick={() => pickTag(t.id)}>
+                    {t.name}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, alignItems: "end" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-secondary)" }}>Account</span>
+                <SegmentedControl
+                  fullWidth
+                  options={METHOD_OPTIONS}
+                  value={method}
+                  onChange={(v) => setMethod(v as Method)}
+                />
+              </div>
+              <TextField label="Date" type="date" value={date} onChange={setDate} icon="calendar" required />
+            </div>
+
+            {error && <p style={{ margin: 0, fontSize: 14, color: "var(--negative)" }}>{error}</p>}
+
+            <div style={{ display: "flex", gap: 12 }}>
+              <Button type="submit" size="lg" fullWidth disabled={busy || !amountMinor}>
+                {busy ? "Saving…" : editId ? "Save changes" : heading}
+              </Button>
+              {editId && (
+                <Button variant="danger" size="lg" icon="trash" onClick={removeCurrent} disabled={busy}>
+                  Delete
+                </Button>
+              )}
+            </div>
+          </Card>
+        </form>
+
+        <div className="nook-desktop-only">
+          <Card padding="lg" style={{ display: "flex", flexDirection: "column", gap: 20, position: "sticky", top: 28 }}>
+            <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ fontSize: 17, fontWeight: 600 }}>This entry</div>
+              <Amount value={(amountMinor ?? 0) / 100} currency={currency.symbol} size="xl" kind={kind} />
+              <div style={{ fontSize: 15 }}>{capitalize(title.trim()) || "—"}</div>
+              <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
+                {selectedTag ? `${selectedTag.emoji} ${selectedTag.name}` : "No tag"} · {METHOD_LABEL[method]} ·{" "}
+                {formatDay(date)}
+              </div>
+            </section>
+
+            <section style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: "1px solid var(--border-subtle)", paddingTop: 18 }}>
+              <div style={{ fontSize: 17, fontWeight: 600 }}>Recent</div>
+              {recent.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 14, color: "var(--text-secondary)" }}>Nothing yet.</p>
+              ) : (
+                recent.map((t, i) => (
+                  <Link
+                    key={t.id}
+                    href={`/add?edit=${t.id}`}
+                    style={{ textDecoration: "none", color: "inherit", display: "block" }}
+                  >
+                    <TransactionRow
+                      title={txTitle(t)}
+                      subtitle={t.tag?.name && capitalize(t.tag.name)}
+                      amount={t.amount}
+                      kind={t.kind}
+                      currency={currency.symbol}
+                      emoji={t.tag?.emoji ?? TaglessTint.emoji}
+                      color={t.tag?.color ?? TaglessTint.color}
+                      meta={formatDay(t.occurred_on)}
+                      variant="plain"
+                      divider={i > 0}
+                    />
+                  </Link>
+                ))
+              )}
+            </section>
+          </Card>
         </div>
+      </div>
 
-        <label className="flex flex-col gap-1">
-          <span>💰 Amount (₹)</span>
-          <input
-            value={amount} onChange={(e) => setAmount(e.target.value)}
-            inputMode="decimal" placeholder="0" autoFocus required
-            className="rounded border p-3 text-4xl"
-          />
-        </label>
-
-        <label className="flex flex-col gap-1">
-          <span>📝 What&apos;s it for?</span>
-          <input
-            value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80}
-            placeholder={kind === "expense" ? "e.g. Swiggy dinner, Uber to office" : "e.g. Salary, freelance project"}
-            className="rounded border p-3 text-lg"
-          />
-        </label>
-
-        <div className="flex flex-col gap-2">
-          <span className="flex flex-wrap items-center gap-2">
-            🏷️ Tag
-            {tagHint && <span className="text-sm text-gray-500">{tagHint}</span>}
-            <Link href="/tags" className="ml-auto text-sm underline">Manage tags</Link>
-          </span>
-          <div className="flex flex-wrap gap-2">
-            {kindTags.map((t) => (
-              <button
-                key={t.id} type="button" onClick={() => pickTag(t.id)}
-                className={`flex items-center gap-1 rounded-full border px-3 py-1 ${tagId === t.id ? "border-2 border-black font-semibold" : ""}`}
-              >
-                <span>{t.emoji}</span>
-                {t.name}
-              </button>
-            ))}
-          </div>
+      {flash && (
+        <div
+          style={{
+            position: "fixed",
+            insetInline: 0,
+            bottom: 32,
+            display: "flex",
+            justifyContent: "center",
+            zIndex: 50,
+            pointerEvents: "none",
+          }}
+        >
+          <Toast message={flash} />
         </div>
-
-        <div className="flex gap-2">
-          {(["bank", "cash"] as const).map((m) => (
-            <button
-              key={m} type="button" onClick={() => setMethod(m)}
-              className={`rounded border px-4 py-2 ${method === m ? "bg-black text-white" : ""}`}
-            >
-              {METHOD_LABEL[m]}
-            </button>
-          ))}
-        </div>
-
-        <label className="flex w-fit flex-col gap-1">
-          <span>📅 Date</span>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required className="rounded border p-2" />
-        </label>
-
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        {flash && <p className="text-sm text-green-600">{flash}</p>}
-
-        <div className="flex gap-3">
-          <button disabled={busy} className="rounded bg-black px-6 py-3 text-lg text-white disabled:opacity-50">
-            {busy ? "Saving…" : editId ? "Save changes" : `Add ${kind}`}
-          </button>
-          {editId && <Link href="/dashboard" className="self-center underline">Cancel</Link>}
-        </div>
-      </form>
-
-      {/* ---------- SUMMARY CARD ---------- */}
-      <aside className="flex flex-col gap-6 rounded border p-4">
-        <section>
-          <h2 className="mb-2 font-semibold">This entry</h2>
-          <p className={`text-2xl ${kind === "income" ? "text-green-600" : "text-red-600"}`}>
-            {kind === "income" ? "+" : "−"}
-            {amountPaise ? formatINR(amountPaise) : "₹0"}
-          </p>
-          <p className="font-medium">{title.trim() || "—"}</p>
-          <p className="text-sm text-gray-600">
-            {selectedTag ? `${selectedTag.emoji} ${selectedTag.name}` : "No tag"} · {METHOD_LABEL[method]} · {formatDay(date)}
-          </p>
-        </section>
-
-        <section>
-          <h2 className="mb-2 font-semibold">Recent</h2>
-          {recent.length === 0 && <p className="text-sm text-gray-500">Nothing yet.</p>}
-          <ul className="flex flex-col gap-2">
-            {recent.map((t) => (
-              <li key={t.id} className="text-sm">
-                <div className="flex justify-between gap-2">
-                  <span className="truncate">{t.tag?.emoji ?? "🏷️"} {t.title || t.tag?.name || "Untitled"}</span>
-                  <span className={t.kind === "income" ? "text-green-600" : "text-red-600"}>
-                    {t.kind === "income" ? "+" : "−"}{formatINR(t.amount)}
-                  </span>
-                </div>
-                <div className="flex gap-3 text-gray-500">
-                  <span>{formatDay(t.occurred_on)} · {t.tag?.name ?? "No tag"}</span>
-                  <Link href={`/add?edit=${t.id}`} className="underline">Edit</Link>
-                  <button onClick={() => remove(t)} className="text-red-600 underline">Delete</button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </aside>
+      )}
     </div>
   );
 }

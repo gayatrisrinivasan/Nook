@@ -6,6 +6,7 @@ import { currentMonth, monthRange, todayISO } from "@/lib/dates";
 import { getSummary } from "@/lib/summary";
 import { TX_COLUMNS } from "@/lib/tx";
 import { renderStatement } from "@/lib/pdf/statement";
+import { currencyOf } from "@/lib/currency";
 import type { Transaction } from "@/lib/types";
 
 export const maxDuration = 30;
@@ -32,7 +33,7 @@ export async function GET(req: Request) {
         .order("occurred_on", { ascending: true })
         .order("created_at", { ascending: true })
         .limit(2000),
-      supabase.from("profiles").select("display_name").eq("id", userId).single(),
+      supabase.from("profiles").select("display_name, currency").eq("id", userId).single(),
       supabase.auth.getClaims(),
     ]);
     if (txRes.error) throw txRes.error;
@@ -46,6 +47,7 @@ export async function GET(req: Request) {
       email: claimsRes.data?.claims.email ?? null,
       summary,
       transactions: txRes.data as unknown as Transaction[],
+      currency: currencyOf(profileRes.data?.currency).code,
     });
 
     return new NextResponse(new Uint8Array(pdf), {

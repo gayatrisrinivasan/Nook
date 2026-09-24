@@ -13,3 +13,22 @@ export const INTERESTS = [
 
 export type InterestKey = (typeof INTERESTS)[number]["key"];
 export const INTEREST_KEYS = INTERESTS.map((i) => i.key) as [InterestKey, ...InterestKey[]];
+
+// How often the salary lands. Drives the "Did your salary come in?" reminder.
+// Hourly pay isn't a cadence here: it still arrives weekly or monthly, and an
+// hourly prompt would be noise.
+export const SALARY_FREQUENCIES = [
+  { key: "monthly", label: "Monthly", hint: "Same day each month" },
+  { key: "semimonthly", label: "Twice a month", hint: "Two days each month" },
+  { key: "weekly", label: "Weekly", hint: "Same day each week" },
+  { key: "fortnightly", label: "Fortnightly", hint: "Every other week" },
+  { key: "custom", label: "Custom", hint: "Every N days" },
+] as const;
+
+export type SalaryFrequency = (typeof SALARY_FREQUENCIES)[number]["key"];
+export const SALARY_FREQUENCY_KEYS = SALARY_FREQUENCIES.map((f) => f.key) as [
+  SalaryFrequency,
+  ...SalaryFrequency[],
+];
+
+export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;

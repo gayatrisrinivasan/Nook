@@ -41,3 +41,10 @@ const monthShort = new Intl.DateTimeFormat("en-IN", { month: "short", timeZone: 
 // formatMonth("2026-09") → "September 2026";  formatMonth("2026-09", "short") → "Sept"
 export const formatMonth = (month: string, style: "long" | "short" = "long") =>
   (style === "long" ? monthLong : monthShort).format(new Date(`${month}-01T00:00:00Z`));
+
+// Days left in `month` if it's the current month, else null
+export function daysLeftIn(month: string, today: string) {
+  if (!today.startsWith(month)) return null;
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate() - Number(today.slice(8));
+}
