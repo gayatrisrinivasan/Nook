@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isRealDate } from "@/lib/dates";
+import { containsEmoji, isSingleEmoji } from "@/lib/emoji";
 
 // Shared request schemas. (Kept out of route.ts files — Next.js only
 // allows HTTP-method exports there.)
@@ -17,13 +18,16 @@ export const DateSchema = z
 export const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "month must be YYYY-MM");
 
 // ---------- Tags ----------
-const tagName = z.string().trim().min(1, "Name is required").max(40, "Max 40 characters");
+// Emoji live in the tag's own emoji field, so "🍔 Food" would render as "🍔 🍔 Food".
+const tagName = z
+  .string()
+  .trim()
+  .min(1, "Name is required")
+  .max(40, "Max 40 characters")
+  .refine((s) => !containsEmoji(s), "Use the emoji picker instead of putting emoji in the name");
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Color must look like #1a2b3c");
 
 // exactly one emoji (handles multi-codepoint ones like 🧑‍💻)
-const isSingleEmoji = (s: string) =>
-  [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)].length === 1 &&
-  /\p{Extended_Pictographic}/u.test(s);
 const emoji = z.string().trim().min(1, "Pick an emoji").max(16).refine(isSingleEmoji, "Use a single emoji");
 
 export const CreateTagSchema = z.object({

@@ -3,18 +3,18 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "@/lib/api-client";
 import { tintFromHex } from "@/lib/tag-color";
+import { stripEmoji } from "@/lib/emoji";
 import type { Kind, Tag } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { IconButton } from "@/components/ui/icon-button";
+import { EmojiPicker } from "@/components/ui/emoji-picker";
 import { SectionHead } from "@/components/ui/section-head";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { TextField } from "@/components/ui/text-field";
 import { TopBar } from "@/components/ui/top-bar";
 
-// Quick picks — any single emoji works (paste or use your keyboard's emoji picker)
-const EMOJI_PICKS = ["🍔", "☕", "🛒", "🚕", "⛽", "🏠", "🧾", "📱", "🛍️", "🎬", "🎮", "✈️", "💊", "🏋️", "📚", "🐶", "💇", "🎁", "💼", "🧑‍💻", "📈", "✨", "📦"];
 const KIND_OPTIONS = [
   { value: "expense", label: "Expense" },
   { value: "income", label: "Income" },
@@ -72,86 +72,6 @@ export function TagsManager() {
           );
         })}
     </div>
-  );
-}
-
-function EmojiPicker({ value, onChange, tint }: { value: string; onChange: (v: string) => void; tint?: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <span style={{ position: "relative", display: "inline-block", flex: "none" }}>
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-label="Pick emoji"
-        style={{
-          width: 48,
-          height: 48,
-          borderRadius: "50%",
-          border: 0,
-          background: tint ?? "var(--surface-inset)",
-          fontSize: 22,
-          cursor: "pointer",
-        }}
-      >
-        {value || "🏷️"}
-      </button>
-      {open && (
-        <span
-          style={{
-            position: "absolute",
-            zIndex: 20,
-            top: "calc(100% + 6px)",
-            left: 0,
-            width: 264,
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 4,
-            padding: 12,
-            borderRadius: "var(--radius-md)",
-            background: "var(--surface-card)",
-            boxShadow: "var(--shadow-float)",
-          }}
-        >
-          {EMOJI_PICKS.map((e) => (
-            <button
-              key={e}
-              type="button"
-              onClick={() => {
-                onChange(e);
-                setOpen(false);
-              }}
-              style={{
-                width: 36,
-                height: 36,
-                border: 0,
-                borderRadius: "var(--radius-xs)",
-                background: "transparent",
-                fontSize: 20,
-                cursor: "pointer",
-              }}
-            >
-              {e}
-            </button>
-          ))}
-          <input
-            placeholder="or type/paste one"
-            maxLength={16}
-            onChange={(ev) => ev.target.value && onChange(ev.target.value.trim())}
-            style={{
-              width: "100%",
-              marginTop: 6,
-              padding: "8px 10px",
-              borderRadius: "var(--radius-xs)",
-              border: 0,
-              background: "var(--surface-inset)",
-              fontFamily: "inherit",
-              fontSize: 14,
-              color: "var(--text-primary)",
-            }}
-          />
-        </span>
-      )}
-    </span>
   );
 }
 
@@ -215,7 +135,7 @@ function AddTagForm({ onAdded }: { onAdded: () => void }) {
           <ColorInput value={color} onChange={setColor} />
           <TextField
             value={name}
-            onChange={setName}
+            onChange={(v) => setName(stripEmoji(v))}
             placeholder="Tag name"
             maxLength={40}
             required
@@ -285,7 +205,12 @@ function TagRow({ tag, divider, onChanged }: { tag: Tag; divider?: boolean; onCh
     >
       <EmojiPicker value={emoji} onChange={setEmoji} tint={tint.bg} />
       <ColorInput value={color} onChange={setColor} />
-      <TextField value={name} onChange={setName} maxLength={40} style={{ flex: 1, minWidth: 160 }} />
+      <TextField
+        value={name}
+        onChange={(v) => setName(stripEmoji(v))}
+        maxLength={40}
+        style={{ flex: 1, minWidth: 160 }}
+      />
       <Chip variant="tag" color={color}>
         {tag.usage} used
       </Chip>
