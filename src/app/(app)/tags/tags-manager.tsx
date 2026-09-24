@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api } from "@/lib/fetcher";
+import { api } from "@/lib/api-client";
 import type { Kind, Tag } from "@/lib/types";
 
 export function TagsManager() {
@@ -22,7 +22,7 @@ export function TagsManager() {
   }, []);
 
   useEffect(() => {
-    load();
+    queueMicrotask(load);
   }, [load]);
 
   if (loading) return <p>Loading…</p>;

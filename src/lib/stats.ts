@@ -104,7 +104,7 @@ export async function computeFacts(
     })
     .sort((p, q) => q.delta - p.delta)
     .slice(0, 5)
-    .map(({ delta: _delta, ...rest }) => rest);
+    .map(({ delta, ...rest }) => rest);
 
   // ---- Biggest single expenses this month ----
   const largestExpenses = [...curExpenses]

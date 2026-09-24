@@ -1,5 +1,5 @@
 import { type NextRequest } from "next/server";
-import { updateSession } from "@/lib/supabase/proxy";
+import { updateSession } from "@/lib/supabase/middleware";
 
 // Next.js 16 name for middleware. On Next 15 or earlier, rename this file to
 // middleware.ts and the function to `middleware`.

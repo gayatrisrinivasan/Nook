@@ -66,7 +66,12 @@ export type StatementData = {
 function Statement({ month, statementNo, issuedOn, name, email, summary: sm, transactions }: StatementData) {
   const closing = sm.balances.total;
   const opening = closing - sm.net;
-  let running = opening;
+
+  const runningBalances = transactions.reduce<number[]>((acc, t) => {
+    const prev = acc.length ? acc[acc.length - 1] : opening;
+    acc.push(prev + (t.kind === "income" ? t.amount : -t.amount));
+    return acc;
+  }, []);
 
   return (
     <Document title={`Nook statement ${formatMonth(month)}`} author="Nook">
@@ -181,20 +186,17 @@ function Statement({ month, statementNo, issuedOn, name, email, summary: sm, tra
               <Text style={[{ width: COL.credit }, s.right]}>Credit</Text>
               <Text style={[{ width: COL.bal }, s.right]}>Balance</Text>
             </View>
-            {transactions.map((t) => {
-              running += t.kind === "income" ? t.amount : -t.amount;
-              return (
-                <View key={t.id} style={s.tr} wrap={false}>
-                  <Text style={{ width: COL.date }}>{formatDay(t.occurred_on)}</Text>
-                  <Text style={{ width: COL.desc }}>{t.note || (t.kind === "income" ? "Income" : "Expense")}</Text>
-                  <Text style={{ width: COL.tag }}>{t.tag?.name ?? "—"}</Text>
-                  <Text style={{ width: COL.method, textTransform: "capitalize" }}>{t.method}</Text>
-                  <Text style={[{ width: COL.debit, color: C.red }, s.right]}>{t.kind === "expense" ? money(t.amount) : ""}</Text>
-                  <Text style={[{ width: COL.credit, color: C.green }, s.right]}>{t.kind === "income" ? money(t.amount) : ""}</Text>
-                  <Text style={[{ width: COL.bal }, s.right]}>{signed(running)}</Text>
-                </View>
-              );
-            })}
+            {transactions.map((t, i) => (
+              <View key={t.id} style={s.tr} wrap={false}>
+                <Text style={{ width: COL.date }}>{formatDay(t.occurred_on)}</Text>
+                <Text style={{ width: COL.desc }}>{t.note || (t.kind === "income" ? "Income" : "Expense")}</Text>
+                <Text style={{ width: COL.tag }}>{t.tag?.name ?? "—"}</Text>
+                <Text style={{ width: COL.method, textTransform: "capitalize" }}>{t.method}</Text>
+                <Text style={[{ width: COL.debit, color: C.red }, s.right]}>{t.kind === "expense" ? money(t.amount) : ""}</Text>
+                <Text style={[{ width: COL.credit, color: C.green }, s.right]}>{t.kind === "income" ? money(t.amount) : ""}</Text>
+                <Text style={[{ width: COL.bal }, s.right]}>{signed(runningBalances[i])}</Text>
+              </View>
+            ))}
             <View style={s.total} wrap={false}>
               <Text style={{ width: "66%" }}>Totals</Text>
               <Text style={[{ width: COL.debit, color: C.red }, s.right]}>{money(sm.expense)}</Text>

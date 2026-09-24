@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { api } from "@/lib/fetcher";
+import { api } from "@/lib/api-client";
 import { formatINR } from "@/lib/money";
 import { formatDay } from "@/lib/dates";
 import type { Tag, Transaction } from "@/lib/types";
@@ -40,7 +40,7 @@ export function TransactionList({ month }: { month: string }) {
   );
 
   useEffect(() => {
-    load(0);
+    queueMicrotask(() => load(0));
   }, [load]);
 
   useEffect(() => {

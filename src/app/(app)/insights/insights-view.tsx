@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { api } from "@/lib/fetcher";
+import { api } from "@/lib/api-client";
 import { formatINR } from "@/lib/money";
 import { currentMonth, formatMonth, shiftMonth } from "@/lib/dates";
 import type { Facts } from "@/lib/stats";

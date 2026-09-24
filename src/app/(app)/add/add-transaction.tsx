@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { api } from "@/lib/fetcher";
+import { api } from "@/lib/api-client";
 import { formatINR, paiseToInput, rupeesToPaise } from "@/lib/money";
 import { formatDay, todayISO } from "@/lib/dates";
 import type { Kind, Method, Tag, Transaction } from "@/lib/types";
@@ -55,7 +55,7 @@ export function AddTransaction({
         if (presetSalary) setTagId(r.tags.find((t) => t.is_salary)?.id ?? null);
       })
       .catch((e) => setError(e.message));
-    loadRecent();
+    queueMicrotask(loadRecent);
   }, [loadRecent, presetSalary]);
 
   // Prefill when editing

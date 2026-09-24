@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { api } from "@/lib/fetcher";
+import { api } from "@/lib/api-client";
 import { formatINR } from "@/lib/money";
 import type { SalaryPrompt as Prompt } from "@/lib/salary";
 
@@ -21,7 +21,7 @@ export function SalaryPrompt() {
 
   useEffect(() => {
     if (pathname.startsWith("/add")) {
-      setPrompt(null); // don't nag while they're adding something
+      queueMicrotask(() => setPrompt(null)); // don't nag while they're adding something
       return;
     }
     let cancelled = false;
