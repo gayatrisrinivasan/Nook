@@ -24,6 +24,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         <Link href="/add">Add</Link>
         <Link href="/tags">Tags</Link>
         <Link href="/insights">Insights</Link>
+        <Link href="/settings">Settings</Link>
         <form action={logout} className="ml-auto">
           <button className="underline">Log out</button>
         </form>
