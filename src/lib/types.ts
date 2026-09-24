@@ -1,4 +1,5 @@
 export type Kind = "income" | "expense";
+export type Method = "bank" | "cash";
 
 export type Tag = {
   id: string;
@@ -7,4 +8,41 @@ export type Tag = {
   color: string;
   is_salary: boolean;
   usage: number; // how many transactions use this tag
+};
+
+export type Transaction = {
+  id: string;
+  kind: Kind;
+  amount: number; // paise
+  method: Method;
+  note: string | null;
+  occurred_on: string; // "YYYY-MM-DD"
+  created_at: string;
+  tag: { id: string; name: string; color: string } | null;
+};
+
+// All amounts in paise
+export type TagTotal = {
+  tag_id: string | null;
+  name: string;
+  color: string;
+  total: number;
+  count: number;
+  share: number; // % of that kind's total for the month
+};
+
+export type Summary = {
+  month: string;
+  income: number;
+  expense: number;
+  net: number;
+  count: number;
+  prev: { month: string; income: number; expense: number; net: number };
+  change: { income: number | null; expense: number | null }; // % vs last month, null if no data
+  byTag: { income: TagTotal[]; expense: TagTotal[] };
+  byMethod: Record<Method, { income: number; expense: number }>;
+  daily: { day: string; income: number; expense: number }[];
+  trend: { month: string; income: number; expense: number }[]; // 6 months
+  balances: { bank: number; cash: number; total: number };
+  goal: { target: number; saved: number; pct: number | null };
 };
