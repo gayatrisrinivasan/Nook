@@ -212,7 +212,7 @@ export function InsightsView({ month, tag }: { month: string; tag: string | null
           </footer>
 
           <p className="text-xs text-gray-500">
-            AI insights are generated from your totals only. Your notes never leave Stash. The AI can
+            AI insights are generated from your totals only. Your notes never leave Nook. The AI can
             make mistakes, so double-check anything important.
             {data?.generatedAt && ` Updated ${new Date(data.generatedAt).toLocaleString("en-IN")}.`}
             {data?.enoughData && !generating && (data.stale || error) && (

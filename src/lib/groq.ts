@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export const MODEL = "openai/gpt-oss-120b";
 // Bump this when you change the prompt — it invalidates every cached insight.
-export const PROMPT_VERSION = 1;
+export const PROMPT_VERSION = 2;
 
 // Lenient on length (truncate instead of failing the whole response)
 const text = (max: number) => z.string().trim().min(1).transform((s) => s.slice(0, max));
@@ -23,7 +23,7 @@ export const InsightSchema = z.object({
 });
 export type Insight = z.infer<typeof InsightSchema>;
 
-const SYSTEM_PROMPT = `You are Stash's money coach: warm, practical and concise. The user lives in India.
+const SYSTEM_PROMPT = `You are Nook's money coach: warm, practical and concise. The user lives in India.
 
 You receive FACTS as JSON. Every amount is in whole Indian rupees and has already been calculated.
 

@@ -32,6 +32,8 @@ export default async function DashboardPage({
       <header className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">{formatMonth(month)}</h1>
         <nav className="flex gap-3">
+          {/* plain <a>, not <Link>: it's a file download, not a page */}
+          <a href={`/api/export?month=${month}`} className="underline">⬇ PDF</a>
           <Link href={`/dashboard?month=${shiftMonth(month, -1)}`} className="underline">← Prev</Link>
           {month < thisMonth && (
             <>

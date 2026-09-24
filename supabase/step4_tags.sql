@@ -1,4 +1,4 @@
--- Stash — Step 4: DB-level guards for tags. Run once in the SQL Editor.
+-- Nook — Step 4: DB-level guards for tags. Run once in the SQL Editor.
 
 -- 1) The Salary tag can't be deleted (payday reminders depend on it)
 drop policy "tags_delete_own" on public.tags;

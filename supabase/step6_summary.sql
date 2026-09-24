@@ -1,4 +1,4 @@
--- Stash — Step 6: one DB call returns everything the dashboard needs.
+-- Nook — Step 6: one DB call returns everything the dashboard needs.
 -- SECURITY INVOKER = runs as the calling user, so RLS still applies.
 create or replace function public.month_summary(p_month text)  -- 'YYYY-MM'
 returns jsonb
