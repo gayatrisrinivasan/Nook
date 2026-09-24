@@ -13,9 +13,13 @@ import type { Kind, Method, Tag, Transaction } from "@/lib/types";
 export function AddTransaction({
   editId,
   initialKind = "expense",
+  presetSalary = false,
+  presetAmount,
 }: {
   editId?: string;
   initialKind?: Kind;
+  presetSalary?: boolean; // preselect the Salary tag
+  presetAmount?: number; // paise
 }) {
   const router = useRouter();
 
@@ -23,7 +27,7 @@ export function AddTransaction({
   const [recent, setRecent] = useState<Transaction[]>([]);
 
   const [kind, setKind] = useState<Kind>(initialKind);
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState(paiseToInput(presetAmount));
   const [tagId, setTagId] = useState<string | null>(null);
   const [method, setMethod] = useState<Method>("bank");
   const [date, setDate] = useState(todayISO());
@@ -46,10 +50,13 @@ export function AddTransaction({
   // Tags + recent list
   useEffect(() => {
     api<{ tags: Tag[] }>("/api/tags")
-      .then((r) => setTags(r.tags))
+      .then((r) => {
+        setTags(r.tags);
+        if (presetSalary) setTagId(r.tags.find((t) => t.is_salary)?.id ?? null);
+      })
       .catch((e) => setError(e.message));
     loadRecent();
-  }, [loadRecent]);
+  }, [loadRecent, presetSalary]);
 
   // Prefill when editing
   useEffect(() => {

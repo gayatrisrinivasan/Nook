@@ -1,15 +1,27 @@
 import { AddTransaction } from "./add-transaction";
 
-// /add                → new expense
-// /add?kind=income    → new income
-// /add?edit=ID        → edit existing one
+// /add                              → new expense
+// /add?kind=income                  → new income
+// /add?kind=income&salary=1&amount= → salary, prefilled (from the payday popup)
+// /add?edit=ID                      → edit existing one
 export default async function AddPage({
   searchParams,
 }: {
-  searchParams: Promise<{ edit?: string; kind?: string }>;
+  searchParams: Promise<{ edit?: string; kind?: string; salary?: string; amount?: string }>;
 }) {
-  const { edit, kind } = await searchParams;
+  const { edit, kind, salary, amount } = await searchParams;
   const initialKind = kind === "income" ? "income" : "expense";
-  // key forces a fresh form when switching between edit/new/kinds
-  return <AddTransaction key={edit ?? `new-${initialKind}`} editId={edit} initialKind={initialKind} />;
+  const presetSalary = initialKind === "income" && salary === "1";
+  const paise = Number(amount);
+  const presetAmount = Number.isInteger(paise) && paise > 0 ? paise : undefined;
+
+  return (
+    <AddTransaction
+      key={edit ?? `new-${initialKind}-${presetSalary}`}
+      editId={edit}
+      initialKind={initialKind}
+      presetSalary={presetSalary}
+      presetAmount={presetAmount}
+    />
+  );
 }

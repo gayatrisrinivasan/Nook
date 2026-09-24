@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { logout } from "@/actions/auth";
+import { SalaryPrompt } from "@/components/salary-prompt";
 
 // Wraps every logged-in page: dashboard, add, tags, insights.
 // Sends users who haven't finished onboarding to /onboarding.
@@ -30,6 +31,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         </form>
       </nav>
       <main className="p-4">{children}</main>
+      <SalaryPrompt />
     </div>
   );
 }
