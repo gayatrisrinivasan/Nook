@@ -12,7 +12,7 @@ const KIND_LABEL: Record<Kind, string> = { expense: "💸 Expense", income: "�
 const METHOD_LABEL: Record<Method, string> = { bank: "🏦 Bank / UPI", cash: "💵 Cash" };
 
 // manual = user tapped a tag (never overridden) · memory/ai = auto-picked from the title
-type TagSource = "manual" | "memory" | "ai" | null;
+type TagSource = "manual" | "memory" | "keyword" | "ai" | null;
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 
 export function AddTransaction({
@@ -40,6 +40,7 @@ export function AddTransaction({
   const [date, setDate] = useState(todayISO());
 
   const [suggesting, setSuggesting] = useState(false);
+  const [noMatch, setNoMatch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loadingEdit, setLoadingEdit] = useState(!!editId);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +66,7 @@ export function AddTransaction({
         if (presetSalary) setTagId(r.tags.find((t) => t.is_salary)?.id ?? null);
       })
       .catch((e) => setError(e.message));
-    loadRecent();
+    queueMicrotask(loadRecent);
   }, [loadRecent, presetSalary]);
 
   // Prefill when editing (the existing tag counts as a manual choice)
@@ -87,6 +88,10 @@ export function AddTransaction({
 
   // Predict the tag from "What's it for?" (debounced; never overrides a manual pick)
   useEffect(() => {
+    // Order matters: cleared here, then re-set to true below in the same run if the
+    // (possibly cached) lookup misses. Deferring this would let a stale "true" win.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setNoMatch(false);
     if (tagSource === "manual") return;
     const key = `${kind}|${norm(title)}`;
     if (norm(title).length < 2) return;
@@ -95,7 +100,10 @@ export function AddTransaction({
       if (s.tag_id) {
         setTagId(s.tag_id);
         setTagSource(s.source);
-      } else if (tagSource !== null) {
+        return;
+      }
+      setNoMatch(true);
+      if (tagSource !== null) {
         setTagId(null); // previous guess no longer fits the new title
         setTagSource(null);
       }
@@ -115,10 +123,11 @@ export function AddTransaction({
           method: "POST",
           json: { title: title.trim(), kind },
         });
-        suggestCache.current.set(key, s);
+        if (s.tag_id) suggestCache.current.set(key, s); // don't cache misses — retry next time
         if (id === requestId.current) apply(s);
-      } catch {
-        // suggestions are optional — stay quiet
+      } catch (e) {
+        console.warn("[suggest]", (e as Error).message); // visible in the browser console
+        if (id === requestId.current) setNoMatch(true);
       } finally {
         if (id === requestId.current) setSuggesting(false);
       }
@@ -141,6 +150,7 @@ export function AddTransaction({
   function pickTag(id: string) {
     setTagId(tagId === id ? null : id);
     setTagSource("manual");
+    setNoMatch(false);
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -188,9 +198,11 @@ export function AddTransaction({
     ? "✨ Guessing…"
     : tagSource === "memory"
       ? "🧠 Remembered from last time"
-      : tagSource === "ai"
-        ? "✨ AI guess — tap another to change"
-        : null;
+      : tagSource === "ai" || tagSource === "keyword"
+        ? "✨ Auto-picked — tap another to change"
+        : noMatch && !tagId
+          ? "🤷 Couldn't guess — pick one and Nook will remember"
+          : null;
 
   if (loadingEdit) return <p>Loading…</p>;
 
@@ -302,7 +314,7 @@ export function AddTransaction({
                   </span>
                 </div>
                 <div className="flex gap-3 text-gray-500">
-                  <span>{formatDay(t.occurred_on)}</span>
+                  <span>{formatDay(t.occurred_on)} · {t.tag?.name ?? "No tag"}</span>
                   <Link href={`/add?edit=${t.id}`} className="underline">Edit</Link>
                   <button onClick={() => remove(t)} className="text-red-600 underline">Delete</button>
                 </div>

@@ -22,7 +22,7 @@ export type Transaction = {
   tag: { id: string; name: string; color: string; emoji: string } | null;
 };
 
-export type TagSuggestion = { tag_id: string | null; source: "memory" | "ai" | null };
+export type TagSuggestion = { tag_id: string | null; source: "memory" | "keyword" | "ai" | null };
 
 // All amounts in paise
 export type TagTotal = {

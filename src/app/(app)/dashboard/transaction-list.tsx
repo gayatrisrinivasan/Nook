@@ -42,7 +42,7 @@ export function TransactionList({ month }: { month: string }) {
   );
 
   useEffect(() => {
-    load(0);
+    queueMicrotask(() => load(0));
   }, [load]);
 
   useEffect(() => {

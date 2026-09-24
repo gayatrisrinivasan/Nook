@@ -25,7 +25,7 @@ export function TagsManager() {
   }, []);
 
   useEffect(() => {
-    load();
+    queueMicrotask(load);
   }, [load]);
 
   if (loading) return <p>Loading…</p>;

@@ -131,7 +131,8 @@ You get a short title (English, Hindi or Hinglish — often a merchant or app li
 Pick the single best tag. Reply with ONLY JSON: {"tag": "<exact name from the list>" or null, "confidence": number from 0 to 1}.
 Use null if nothing fits or you're unsure. Never invent a tag.`;
 
-const TagGuess = z.object({ tag: z.string().nullable(), confidence: z.number() });
+// lenient: models sometimes send confidence as "0.9" or omit tag
+const TagGuess = z.object({ tag: z.string().nullish(), confidence: z.coerce.number().catch(0) });
 
 // Returns an exact tag name from tagNames, or null. Never throws.
 export async function suggestTagWithAI(title: string, kind: Kind, tagNames: string[]): Promise<string | null> {
@@ -145,13 +146,19 @@ export async function suggestTagWithAI(title: string, kind: Kind, tagNames: stri
       response_format: { type: "json_object" },
       reasoning_effort: "low",
       temperature: 0,
-      max_completion_tokens: 400,
+      max_completion_tokens: 1200, // room for hidden reasoning tokens + the JSON
     });
-    const guess = TagGuess.safeParse(JSON.parse(res.choices[0]?.message?.content ?? "{}"));
-    if (!guess.success || !guess.data.tag || guess.data.confidence < 0.6) return null;
+    const raw = res.choices[0]?.message?.content ?? "";
+    const guess = TagGuess.safeParse(JSON.parse(raw || "{}"));
+    if (!guess.success) {
+      console.error("[suggest] unreadable AI reply:", raw);
+      return null;
+    }
+    if (!guess.data.tag || guess.data.confidence < 0.6) return null;
     const wanted = guess.data.tag.toLowerCase();
     return tagNames.find((n) => n.toLowerCase() === wanted) ?? null;
-  } catch {
+  } catch (e) {
+    console.error("[suggest] AI call failed:", e instanceof Error ? e.message : e);
     return null;
   }
 }
