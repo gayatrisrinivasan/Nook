@@ -85,7 +85,10 @@ export default function Home() {
   return (
     <div className="nook-landing">
       <header className="nook-landing-header">
-        <Link href="/" style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.03em", color: "inherit", textDecoration: "none" }}>
+        <Link
+          href="/"
+          style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.03em", color: "inherit", textDecoration: "none" }}
+        >
           Nook
         </Link>
         <nav style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -122,8 +125,8 @@ export default function Home() {
             </span>
             <h1 className="nook-landing-title">Know where your money goes.</h1>
             <p style={{ margin: 0, fontSize: 18, lineHeight: 1.5, color: "var(--text-secondary)", maxWidth: 480 }}>
-              Nook is a calm, simple money tracker. Log what comes in and goes out, tag it, and get a clear picture
-              of every month — with an AI insight that tells you what actually changed.
+              Nook is a calm, simple money tracker. Log what comes in and goes out, tag it, and get a clear picture of
+              every month — with an AI insight that tells you what actually changed.
             </p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 4 }}>
               <Button href="/signup" size="lg" iconRight="arrow-right">
@@ -172,7 +175,11 @@ export default function Home() {
           <ol className="nook-landing-steps">
             {STEPS.map((s, i) => (
               <li key={s.title}>
-                <Card tone="inset" padding="lg" style={{ height: "100%", display: "flex", flexDirection: "column", gap: 10 }}>
+                <Card
+                  tone="inset"
+                  padding="lg"
+                  style={{ height: "100%", display: "flex", flexDirection: "column", gap: 10 }}
+                >
                   <span
                     style={{
                       width: 32,
@@ -199,9 +206,18 @@ export default function Home() {
         <Card
           tone="inverse"
           padding="lg"
-          style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, textAlign: "center", padding: "56px 24px" }}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 16,
+            textAlign: "center",
+            padding: "56px 24px",
+          }}
         >
-          <h2 style={{ margin: 0, fontSize: 32, fontWeight: 700, letterSpacing: "-0.03em" }}>Start your first month in Nook</h2>
+          <h2 style={{ margin: 0, fontSize: 32, fontWeight: 700, letterSpacing: "-0.03em" }}>
+            Start your first month in Nook
+          </h2>
           <p style={{ margin: 0, fontSize: 16, color: "var(--text-inverse-secondary)", maxWidth: 440 }}>
             Free to use. Create an account, answer a few quick questions, and log your first entry.
           </p>
@@ -275,9 +291,36 @@ function Preview() {
         </p>
       </InsightCard>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <TransactionRow title="Groceries" subtitle="Food" amount={184000} kind="expense" method="bank" emoji="🛒" color="#7fa86b" meta="Today" />
-        <TransactionRow title="Salary" subtitle="Income" amount={6500000} kind="income" method="bank" emoji="💼" color="#6a8fb0" meta="1 Oct" />
-        <TransactionRow title="Auto ride" subtitle="Transport" amount={12000} kind="expense" method="cash" emoji="🛺" color="#c49a5a" meta="Yesterday" />
+        <TransactionRow
+          title="Groceries"
+          subtitle="Food"
+          amount={184000}
+          kind="expense"
+          method="bank"
+          emoji="🛒"
+          color="#7fa86b"
+          meta="Today"
+        />
+        <TransactionRow
+          title="Salary"
+          subtitle="Income"
+          amount={6500000}
+          kind="income"
+          method="bank"
+          emoji="💼"
+          color="#6a8fb0"
+          meta="1 Oct"
+        />
+        <TransactionRow
+          title="Auto ride"
+          subtitle="Transport"
+          amount={12000}
+          kind="expense"
+          method="cash"
+          emoji="🛺"
+          color="#c49a5a"
+          meta="Yesterday"
+        />
       </div>
     </div>
   );
