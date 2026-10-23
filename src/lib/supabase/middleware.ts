@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 // Routes anyone can visit. Everything else requires login.
+// "/" is the landing page; it's matched exactly since every path starts with "/".
 const PUBLIC_PATHS = ["/login", "/signup"];
 
 export async function updateSession(request: NextRequest) {
@@ -32,7 +33,8 @@ export async function updateSession(request: NextRequest) {
   const isLoggedIn = !!data?.claims;
 
   const { pathname } = request.nextUrl;
-  const isPublic = PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  const isPublic =
+    pathname === "/" || PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const isApi = pathname.startsWith("/api/");
 
   // Redirect while keeping any refreshed auth cookies

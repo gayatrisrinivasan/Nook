@@ -237,3 +237,77 @@ body {
 .nook-check-chip:has(input:focus-visible) {
   box-shadow: var(--focus-ring);
 }
+
+/* ---------------------------------------------------------------------------
+   Landing page (/), shown to logged-out visitors.
+   --------------------------------------------------------------------------- */
+.nook-landing {
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: 0 var(--gutter-mobile) 24px;
+}
+.nook-landing-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 0 40px;
+}
+.nook-landing-hero {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  gap: 40px;
+}
+.nook-landing-title {
+  margin: 0;
+  font-size: 44px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+.nook-landing-preview-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.nook-landing-features {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+.nook-landing-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .nook-landing-features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 900px) {
+  .nook-landing {
+    padding: 0 var(--gutter-desktop) 32px;
+  }
+  .nook-landing-hero {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 56px;
+    padding-top: 24px;
+  }
+  .nook-landing-title {
+    font-size: 64px;
+  }
+  .nook-landing-features {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .nook-landing-steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
